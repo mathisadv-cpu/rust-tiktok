@@ -1,0 +1,92 @@
+//! Réglages de l'app, enregistrés en JSON dans le dossier de données.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartPage {
+    Foryou,
+    Following,
+    Friends,
+    Messages,
+}
+
+impl StartPage {
+    pub fn url(self) -> &'static str {
+        match self {
+            Self::Foryou => "https://www.tiktok.com/foryou",
+            Self::Following => "https://www.tiktok.com/following",
+            Self::Friends => "https://www.tiktok.com/friends",
+            Self::Messages => "https://www.tiktok.com/messages",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub auto_update: bool,
+    pub autostart: bool,
+    pub start_page: StartPage,
+    pub always_on_top: bool,
+    pub pause_minimized: bool,
+    pub message_banners: bool,
+    pub windows_notifications: bool,
+    pub message_preview: bool,
+    pub profile_cover: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            auto_update: true,
+            autostart: false,
+            start_page: StartPage::Foryou,
+            always_on_top: false,
+            pause_minimized: true,
+            message_banners: true,
+            windows_notifications: true,
+            message_preview: true,
+            profile_cover: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Un fichier absent ou abîmé redonne les réglages par défaut.
+    pub fn load(file: &Path) -> Self {
+        std::fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Passe par un fichier temporaire : une coupure ne laisse jamais un fichier à moitié écrit.
+    pub fn save(&self, file: &Path) -> std::io::Result<()> {
+        let temporary = file.with_extension("tmp");
+        std::fs::write(&temporary, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(temporary, file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_survive_round_trip_and_garbage() {
+        let file = std::env::temp_dir().join(format!("ttr-settings-{}.json", std::process::id()));
+        let settings = Settings { always_on_top: true, start_page: StartPage::Messages, ..Default::default() };
+        settings.save(&file).unwrap();
+        assert_eq!(Settings::load(&file), settings);
+        // Fichier d'une version plus ancienne : les réglages absents prennent leur défaut.
+        std::fs::write(&file, r#"{"autoUpdate":false,"inconnu":1}"#).unwrap();
+        assert_eq!(Settings::load(&file), Settings { auto_update: false, ..Default::default() });
+        std::fs::write(&file, "{").unwrap();
+        assert_eq!(Settings::load(&file), Settings::default());
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(Settings::load(&file), Settings::default());
+    }
+}
