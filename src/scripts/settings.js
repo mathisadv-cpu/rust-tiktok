@@ -9,19 +9,30 @@ function createSettingsPanel(post) {
       ['startPage', 'Page d’ouverture', '', { foryou: 'Pour toi', following: 'Suivis', friends: 'Amis', messages: 'Messages' }],
       ['autostart', 'Lancer au démarrage de Windows'],
       ['alwaysOnTop', 'Toujours au premier plan', 'La fenêtre reste visible par-dessus les autres.'],
-      ['pauseMinimized', 'Mettre en pause quand la fenêtre est réduite', 'La lecture reprend quand tu la rouvres.'],
+      ['pauseMinimized', 'Mettre en pause quand la fenêtre est réduite', 'La lecture reprend quand tu la rouvres. Libère aussi de la mémoire.'],
+      ['mini'],
+    ]],
+    ['Lecture', [
+      ['cleanMode', 'Mode épuré', 'Masque le menu et la description pendant les vidéos.'],
+      ['keepSpeed', 'Garder la vitesse de lecture', 'Celle que tu choisis dans le lecteur s’applique aussi aux vidéos suivantes.'],
+      ['hideProgress', 'Masquer la barre de progression', 'Elle revient quand la souris passe en bas de la vidéo. Allège la carte graphique.'],
+      ['breakReminder', 'Rappel de pause', '', { 0: 'Jamais', 30: '30 min', 60: '1 h', 120: '2 h' }],
     ]],
     ['Messages', [
       ['messageBanners', 'Bannières dans l’app'],
       ['windowsNotifications', 'Notifications Windows', 'Quand l’app n’est pas au premier plan.'],
+      ['notificationSound', 'Son des notifications Windows'],
+      ['taskbarBadge', 'Pastille sur l’icône de la barre des tâches', 'Quand il reste des messages non lus.'],
       ['messagePreview', 'Afficher le contenu des messages', 'Sinon, seul le nom apparaît.'],
     ]],
     ['Affichage et stockage', [
+      ['zoom', 'Taille de l’affichage', '', { 80: '80 %', 90: '90 %', 100: '100 %', 110: '110 %', 125: '125 %', 150: '150 %' }],
       ['profileCover', 'Bandeau flouté sur les profils'],
       ['cache'],
     ]],
   ];
-  const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['F11', 'Plein écran']];
+  const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['Ctrl + H', 'Mode épuré'],
+    ['Ctrl + D', 'Mini-fenêtre'], ['F11', 'Plein écran']];
 
   const CSS = `
     :host { all: initial; }
@@ -30,6 +41,9 @@ function createSettingsPanel(post) {
       border: 0; border-radius: 50%; background: #2a2a2c; color: #fff; cursor: pointer; opacity: .75; }
     .gear:hover, .gear:focus-visible { opacity: 1; background: #3c3c3f; }
     .gear[hidden] { display: none; }
+    .gear.quiet:not(:hover, :focus-visible) { opacity: .35; }
+    .restore { left: auto; bottom: auto; top: 14px; right: 14px; width: 48px; height: 48px; padding: 12px; }
+    .restore svg { width: 24px; height: 24px; }
     .gear.dot::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px;
       border-radius: 50%; background: #fe2c55; }
     svg { display: block; width: 20px; height: 20px; }
@@ -69,7 +83,7 @@ function createSettingsPanel(post) {
   `;
 
   let state = null;
-  let host, dialog, gear, updateText, updateButton, cacheText, cacheButton;
+  let host, dialog, gear, restore, updateText, updateButton, cacheText, cacheButton;
   const controls = {};
 
   function element(tag, properties = {}, ...children) {
@@ -91,6 +105,7 @@ function createSettingsPanel(post) {
 
   function change(key, value) {
     state.settings = { ...state.settings, [key]: value };
+    render();
     post({ type: 'settings', settings: state.settings });
   }
 
@@ -110,6 +125,14 @@ function createSettingsPanel(post) {
       updateText.setAttribute('role', 'status');
       return line;
     }
+    if (key === 'mini') {
+      const button = element('button', { type: 'button', className: 'action', textContent: 'Ouvrir' });
+      button.onclick = () => {
+        dialog.close();
+        post({ type: 'mini' });
+      };
+      return row('div', 'Mini-fenêtre', 'La vidéo dans un coin de l’écran, par-dessus le reste.', button)[0];
+    }
     if (key === 'cache') {
       cacheButton = element('button', { type: 'button', className: 'action', textContent: 'Vider' });
       cacheButton.onclick = () => {
@@ -124,7 +147,7 @@ function createSettingsPanel(post) {
     let control;
     if (options) {
       control = element('select', {}, ...Object.entries(options).map(([value, name]) => new Option(name, value)));
-      control.onchange = () => change(key, control.value);
+      control.onchange = () => change(key, typeof state.settings[key] === 'number' ? Number(control.value) : control.value);
     } else {
       control = element('input', { type: 'checkbox' });
       control.setAttribute('role', 'switch');
@@ -146,6 +169,11 @@ function createSettingsPanel(post) {
     gear.setAttribute('aria-label', 'Paramètres de l’app');
     gear.onclick = toggle;
 
+    restore = element('button', { type: 'button', className: 'gear restore', title: 'Agrandir (Ctrl+D)' },
+      icon('M4 4h7v2H7.4l4.3 4.3-1.4 1.4L6 7.4V11H4zM20 20h-7v-2h3.6l-4.3-4.3 1.4-1.4 4.3 4.3V13h2z'));
+    restore.setAttribute('aria-label', 'Agrandir la fenêtre');
+    restore.onclick = () => post({ type: 'mini' });
+
     const close = element('button', { type: 'button', className: 'close' },
       icon('M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4l-6.3 6.3-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z'));
     close.setAttribute('aria-label', 'Fermer');
@@ -162,7 +190,7 @@ function createSettingsPanel(post) {
     dialog.onmousedown = (e) => {
       if (e.target === dialog) dialog.close();
     };
-    shadow.append(gear, dialog);
+    shadow.append(gear, restore, dialog);
     return root;
   }
 
@@ -187,7 +215,10 @@ function createSettingsPanel(post) {
     updateButton.disabled = update === 'checking';
     updateButton.classList.toggle('primary', update === 'ready');
     gear.classList.toggle('dot', update === 'ready');
-    gear.hidden = state.fullscreen || !!document.fullscreenElement;
+    const fullscreen = state.fullscreen || !!document.fullscreenElement;
+    gear.hidden = fullscreen || state.mini;
+    gear.classList.toggle('quiet', state.settings.cleanMode);
+    restore.hidden = fullscreen || !state.mini;
   }
 
   function toggle() {
@@ -205,6 +236,8 @@ function createSettingsPanel(post) {
     toggle,
     isOpen: () => !!dialog?.open,
     get: (key) => state?.settings[key],
+    set: (key, value) => state && change(key, value),
+    isMini: () => !!state?.mini,
     setState(next) {
       state = next;
       render();

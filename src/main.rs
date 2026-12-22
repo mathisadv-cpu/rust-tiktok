@@ -16,6 +16,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use settings::Settings;
 use tao::{
+    dpi::{LogicalSize, PhysicalPosition},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy},
     platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
@@ -27,7 +28,7 @@ use webview2_com::{
 };
 use windows::core::Interface;
 use wry::{
-    NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    MemoryUsageLevel, NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
     WebViewExtWindows,
 };
 
@@ -39,6 +40,13 @@ const PAGE_SCRIPT: &str = concat!(
     include_str!("scripts/main.js"),
     "})();"
 );
+
+const MIN_SIZE: LogicalSize<f64> = LogicalSize::new(420.0, 500.0);
+/// Taille intérieure de la mini-fenêtre.
+const MINI_SIZE: LogicalSize<f64> = LogicalSize::new(320.0, 570.0);
+const MINI_MIN_SIZE: LogicalSize<f64> = LogicalSize::new(220.0, 360.0);
+/// En dessous de cette largeur, TikTok coupe la page : la mini-fenêtre réduit donc le zoom.
+const PAGE_MIN_WIDTH: f64 = 420.0;
 
 const FIRST_UPDATE_CHECK: Duration = Duration::from_secs(15);
 const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -55,6 +63,9 @@ enum PageMessage {
     CheckUpdate,
     InstallUpdate,
     ClearCache,
+    /// Entre dans la mini-fenêtre ou en sort.
+    Mini,
+    Unread { count: u32 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +83,7 @@ struct PageState<'a> {
     settings: &'a Settings,
     update: &'a update::Status,
     fullscreen: bool,
+    mini: bool,
 }
 
 #[derive(Debug)]
@@ -133,6 +145,48 @@ fn is_network_error(args: &ICoreWebView2NavigationCompletedEventArgs) -> bool {
             COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED,
         ]
         .contains(&status)
+}
+
+fn apply_zoom(webview: &Option<WebView>, window: &Window, settings: &Settings, mini: bool) {
+    let zoom = if mini {
+        let width = window.inner_size().to_logical::<f64>(window.scale_factor()).width;
+        (width / PAGE_MIN_WIDTH).clamp(0.4, 1.0)
+    } else {
+        f64::from(settings.zoom.clamp(50, 200)) / 100.0
+    };
+    if let Some(webview) = webview {
+        let _ = webview.zoom(zoom);
+    }
+}
+
+/// Petite fenêtre en bas à droite de l'écran, toujours visible.
+fn enter_mini(window: &Window) {
+    window.set_maximized(false);
+    window.set_min_inner_size(Some(MINI_MIN_SIZE));
+    window.set_inner_size(MINI_SIZE);
+    window.set_always_on_top(true);
+    if let Some(area) = platform::work_area(window.hwnd()) {
+        let size = window.outer_size();
+        let margin = (12.0 * window.scale_factor()) as i32;
+        window.set_outer_position(PhysicalPosition::new(
+            area.right - size.width as i32 - margin,
+            area.bottom - size.height as i32 - margin,
+        ));
+    }
+}
+
+/// Pastille rouge posée sur l'icône de la barre des tâches.
+fn badge_icon() -> Option<Icon> {
+    const SIZE: i32 = 32;
+    let center = (SIZE - 1) as f32 / 2.0;
+    let pixels = (0..SIZE * SIZE)
+        .flat_map(|i| {
+            let (x, y) = ((i % SIZE) as f32 - center, (i / SIZE) as f32 - center);
+            let alpha = (14.5 - x.hypot(y)).clamp(0.0, 1.0) * 255.0;
+            [0xfe, 0x2c, 0x55, alpha as u8]
+        })
+        .collect();
+    Icon::from_rgba(pixels, SIZE as u32, SIZE as u32).ok()
 }
 
 fn check_update(proxy: &EventLoopProxy<AppEvent>, data_dir: &Path) {
@@ -273,13 +327,13 @@ fn run(
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_theme(Some(Theme::Dark))
         .with_background_color((0, 0, 0, 255))
-        .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 860.0))
-        .with_min_inner_size(tao::dpi::LogicalSize::new(420.0, 500.0))
+        .with_inner_size(LogicalSize::new(1280.0, 860.0))
+        .with_min_inner_size(MIN_SIZE)
         .with_visible(false)
         .build(&event_loop)?;
 
     let placement_file = data_dir.join("window.txt");
-    let maximized = platform::restore_placement(window.hwnd(), &placement_file);
+    let maximized = platform::restore_placement(window.hwnd(), &placement_file, false);
     window.set_visible(true);
     if maximized {
         window.set_maximized(true);
@@ -288,10 +342,14 @@ fn run(
     let navigation = Rc::new(Cell::new(0));
     let mut context = WebContext::new(Some(data_dir.join("webview")));
     let mut webview = Some(build_webview(&window, &mut context, &proxy, &navigation, settings.start_page.url())?);
+    apply_zoom(&webview, &window, &settings, false);
 
     let mut f11 = false;
     let mut page_fullscreen = false;
     let mut minimized = false;
+    let mut mini = false;
+    let mut unread = 0;
+    let mut badge = false;
     let mut instance = Some(instance);
     let mut status = update::Status::Idle;
     let mut installer: Option<update::Installer> = None;
@@ -313,7 +371,8 @@ fn run(
             _ if install_now
                 || matches!(event, Event::WindowEvent { event: WindowEvent::CloseRequested, .. }) =>
             {
-                if window.fullscreen().is_none() {
+                // En mini-fenêtre, la position normale a été enregistrée à l'entrée.
+                if window.fullscreen().is_none() && !mini {
                     platform::save_placement(window.hwnd(), &placement_file);
                 }
                 // Fermeture propre du moteur, pour que la session soit bien écrite sur disque.
@@ -334,6 +393,18 @@ fn run(
                 if now != minimized {
                     minimized = now;
                     call_page(&webview, "setMinimized", &minimized);
+                    if let Some(webview) = &webview {
+                        // Rend la mémoire à Windows. La page continue de guetter les messages.
+                        let level = if minimized && settings.pause_minimized {
+                            MemoryUsageLevel::Low
+                        } else {
+                            MemoryUsageLevel::Normal
+                        };
+                        let _ = webview.set_memory_usage_level(level);
+                    }
+                }
+                if mini && !minimized {
+                    apply_zoom(&webview, &window, &settings, mini);
                 }
             }
             Event::WindowEvent { event: WindowEvent::Focused(true), .. } => {
@@ -363,7 +434,7 @@ fn run(
                             let click_proxy = proxy.clone();
                             let name = message.name.clone();
                             let title = if name.is_empty() { APP_NAME } else { &message.name };
-                            notify::show(title, &message.preview, move || {
+                            notify::show(title, &message.preview, settings.notification_sound, move || {
                                 let _ = click_proxy
                                     .send_event(AppEvent::OpenConversation(name.clone()));
                             });
@@ -376,8 +447,12 @@ fn run(
                             platform::set_autostart(new.autostart);
                             new.autostart = platform::autostart_enabled();
                         }
-                        window.set_always_on_top(new.always_on_top);
+                        window.set_always_on_top(new.always_on_top || mini);
+                        let zoomed = new.zoom != settings.zoom;
                         settings = new;
+                        if zoomed {
+                            apply_zoom(&webview, &window, &settings, mini);
+                        }
                         if let Err(error) = settings.save(&settings_file) {
                             platform::show_error(&format!(
                                 "Impossible d'enregistrer les paramètres :\n{error}"
@@ -395,6 +470,23 @@ fn run(
                             check_update(&proxy, &data_dir);
                             refresh = true;
                         }
+                    }
+                    AppEvent::Page(PageMessage::Unread { count }) => unread = count,
+                    AppEvent::Page(PageMessage::Mini) if window.fullscreen().is_some() => {}
+                    AppEvent::Page(PageMessage::Mini) => {
+                        mini = !mini;
+                        if mini {
+                            platform::save_placement(window.hwnd(), &placement_file);
+                            enter_mini(&window);
+                        } else {
+                            window.set_always_on_top(settings.always_on_top);
+                            window.set_min_inner_size(Some(MIN_SIZE));
+                            if platform::restore_placement(window.hwnd(), &placement_file, true) {
+                                window.set_maximized(true);
+                            }
+                        }
+                        apply_zoom(&webview, &window, &settings, mini);
+                        refresh = true;
                     }
                     // Sans installateur prêt, il n'y a rien à faire.
                     AppEvent::Page(PageMessage::InstallUpdate) => {}
@@ -434,7 +526,10 @@ fn run(
                         webview = None;
                         let url = settings.start_page.url();
                         match build_webview(&window, &mut context, &proxy, &navigation, url) {
-                            Ok(new) => webview = Some(new),
+                            Ok(new) => {
+                                webview = Some(new);
+                                apply_zoom(&webview, &window, &settings, mini);
+                            }
                             Err(_) => {
                                 send_later(&proxy, Duration::from_secs(3), AppEvent::Recreate)
                             }
@@ -444,11 +539,16 @@ fn run(
 
                 let wanted = f11 || page_fullscreen;
                 if wanted != window.fullscreen().is_some() {
-                    if wanted {
+                    if wanted && !mini {
                         platform::save_placement(window.hwnd(), &placement_file);
                     }
                     window.set_fullscreen(wanted.then_some(Fullscreen::Borderless(None)));
                     refresh = true;
+                }
+                let badge_wanted = settings.taskbar_badge && unread > 0;
+                if badge_wanted != badge {
+                    badge = badge_wanted;
+                    window.set_overlay_icon(badge_icon().filter(|_| badge).as_ref());
                 }
                 if refresh {
                     let state = PageState {
@@ -456,6 +556,7 @@ fn run(
                         settings: &settings,
                         update: &status,
                         fullscreen: wanted,
+                        mini,
                     };
                     call_page(&webview, "setState", &state);
                 }

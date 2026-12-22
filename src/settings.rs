@@ -36,6 +36,18 @@ pub struct Settings {
     pub windows_notifications: bool,
     pub message_preview: bool,
     pub profile_cover: bool,
+    /// Ne garde que la vidéo sur les fils.
+    pub clean_mode: bool,
+    pub hide_progress: bool,
+    pub keep_speed: bool,
+    /// Dernière vitesse choisie, en pourcentage.
+    pub speed: u16,
+    /// Taille de l'affichage, en pourcentage.
+    pub zoom: u16,
+    /// En minutes, 0 pour jamais.
+    pub break_reminder: u16,
+    pub taskbar_badge: bool,
+    pub notification_sound: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +62,14 @@ impl Default for Settings {
             windows_notifications: true,
             message_preview: true,
             profile_cover: true,
+            clean_mode: false,
+            hide_progress: false,
+            keep_speed: false,
+            speed: 100,
+            zoom: 100,
+            break_reminder: 0,
+            taskbar_badge: true,
+            notification_sound: true,
         }
     }
 }

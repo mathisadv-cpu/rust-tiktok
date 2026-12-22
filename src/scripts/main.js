@@ -65,6 +65,14 @@
       background: var(--ttr-cover) center / cover; filter: blur(32px) saturate(1.35) brightness(.8); }
     html.ttr-cover [data-e2e="user-page"]::after { content: ""; position: absolute; z-index: -1; pointer-events: none;
       top: 90px; left: 0; right: 0; height: 121px; background: linear-gradient(transparent, var(--ttr-page, #000)); }
+    /* TikTok anime sans arrêt le curseur invisible de la barre, ce qui recalcule la page à chaque image. */
+    [class*="DivProgressBar"]:not(:hover, :active) > [class*="DivProgressBarScrubHead"] { display: none !important; }
+    html.ttr-no-progress [data-e2e="anchoring-playback-chrome"]:not(:hover, :active) [class*="DivProgressBarContainer"] {
+      display: none !important; }
+    html.ttr-clean [class*="DivSideNavPlaceholderContainer"] { width: 0 !important; min-width: 0 !important; }
+    html.ttr-clean:not(.ttr-drawer) [class*="DivSideNavContainer"] { transform: translateX(-110%) !important; }
+    html.ttr-clean :is([data-e2e="anchoring-description-layer"], [data-e2e="anchoring-scroll-controls"]) {
+      opacity: 0 !important; pointer-events: none !important; }
     @media (prefers-reduced-motion: reduce) { .ttr-banner { transition: none; } }
   `;
   let stack;
@@ -91,7 +99,7 @@
     showBanner({ name: `Version ${version} prête`, preview }, () => post({ type: 'install-update' }));
   }
 
-  function showBanner({ name, preview, avatar }, onClick) {
+  function showBanner({ name, preview, avatar }, onClick, duration = 6000) {
     addStyles();
     if (!stack) {
       stack = document.createElement('div');
@@ -127,13 +135,13 @@
       banner.classList.add('ttr-off');
       setTimeout(() => banner.remove(), 250);
     };
-    let timer = setTimeout(close, 6000);
+    let timer = setTimeout(close, duration);
     banner.onmouseenter = () => clearTimeout(timer);
     banner.onmouseleave = () => (timer = setTimeout(close, 2500));
     banner.onclick = () => {
       clearTimeout(timer);
       close();
-      onClick();
+      onClick?.();
     };
   }
 
@@ -161,6 +169,7 @@
       cacheCleared: settings.cacheCleared,
     }),
   });
+  addStyles();
   post({ type: 'ready' });
 
   addEventListener('keydown', (e) => {
@@ -173,7 +182,9 @@
       // Les raccourcis de TikTok ne doivent pas agir derrière le panneau.
       e.stopImmediatePropagation();
       return;
-    } else if (ctrl && key === 'm') action = toggleChat;
+    } else if (ctrl && key === 'h') action = () => settings.set('cleanMode', !settings.get('cleanMode'));
+    else if (ctrl && key === 'd') action = () => post({ type: 'mini' });
+    else if (ctrl && key === 'm') action = toggleChat;
     else if (ctrl && key === 'e') action = toggleComments;
     if (!action) return;
     e.preventDefault();
@@ -209,7 +220,79 @@
       root.style.setProperty('--ttr-page', opaqueBackground(page));
     }
   }
-  setInterval(updateCover, 250);
+
+  // --- Lecture -----------------------------------------------------------------------
+
+  function updateLayout() {
+    const root = document.documentElement.classList;
+    const clean = !!(settings.get('cleanMode') || settings.isMini()) && !!find('anchoring-player-column');
+    root.toggle('ttr-clean', clean);
+    // Le tiroir des messages est dans le menu : on montre celui-ci le temps de l'ouvrir.
+    root.toggle('ttr-drawer', clean && !root.contains('ttr-peek') &&
+      !!document.querySelector('[class*="DivDrawerContainer"]'));
+    root.toggle('ttr-no-progress', !!settings.get('hideProgress'));
+  }
+
+  const keptSpeed = () => (settings.get('keepSpeed') ? settings.get('speed') / 100 : 0);
+
+  /** TikTok revient à 1.0x à chaque vidéo : on remet la vitesse choisie, sauf sur les directs. */
+  function applySpeed(video) {
+    const speed = keptSpeed();
+    if (!speed || !Number.isFinite(video.duration) || !video.closest('[data-e2e="feed-video"]')) return;
+    if (video.playbackRate !== speed) video.playbackRate = speed;
+  }
+
+  /** Le lecteur afficherait sinon « 1.0x » à côté d'une vidéo accélérée. */
+  function updateSpeedLabel() {
+    const speed = keptSpeed();
+    const control = speed && find('cinema-playback-control-speed');
+    if (!control) return;
+    const label = `${Number.isInteger(speed) ? speed.toFixed(1) : speed}x`;
+    const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement.closest('[role="listbox"]')) continue;
+      if (/^\d(\.\d+)?x$/.test(node.data) && node.data !== label) node.data = label;
+    }
+  }
+
+  for (const type of ['loadedmetadata', 'play', 'ratechange']) {
+    document.addEventListener(type, ({ target }) => {
+      if (!(target instanceof HTMLVideoElement)) return;
+      // Un autre changement que le retour à 1.0x vient de l'utilisateur (appui long en 2x).
+      if (type === 'ratechange' && target.playbackRate !== 1) return;
+      applySpeed(target);
+    }, true);
+  }
+
+  document.addEventListener('click', ({ target }) => {
+    const option = target.closest?.('[data-e2e="cinema-playback-panel-speed"] [role="option"]');
+    const percent = Math.round(parseFloat(text(option)) * 100);
+    if (!(percent >= 25 && percent <= 400)) return;
+    settings.set('speed', percent);
+    setTimeout(() => document.querySelectorAll('video').forEach(applySpeed));
+  }, true);
+
+  setInterval(() => {
+    updateCover();
+    updateLayout();
+    updateSpeedLabel();
+  }, 250);
+
+  const REMINDER_STEP = 15;
+  let watched = 0;
+
+  setInterval(() => {
+    const limit = settings.get('breakReminder') * 60;
+    if (!limit) {
+      watched = 0;
+      return;
+    }
+    if ([...document.querySelectorAll('video')].some((v) => !v.paused)) watched += REMINDER_STEP;
+    if (watched < limit) return;
+    watched = 0;
+    const time = limit < 3600 ? `${limit / 60} min` : `${limit / 3600} h`;
+    showBanner({ name: 'Petite pause ?', preview: `Ça fait ${time} que tu regardes.` }, null, 15000);
+  }, REMINDER_STEP * 1000);
 
   // --- Nouveaux messages -------------------------------------------------------------
   // Le compteur du bouton Messages est tenu à jour par TikTok. Quand il augmente, on lit
@@ -286,6 +369,7 @@
     // Au chargement, le compteur se remplit avec d'anciens messages.
     quietUntil ||= Date.now() + 10000;
     const count = parseInt(text(find('dm-total-unread-count')), 10) || 0;
+    if (count !== total) post({ type: 'unread', count });
     const increased = total !== null && count > total && Date.now() > quietUntil;
     total = count;
     if (find('dm-new-conversation-list') && !increased) readList();

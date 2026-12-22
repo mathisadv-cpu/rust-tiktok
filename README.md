@@ -17,6 +17,9 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 - Bannières dans l'app et notifications Windows pour les nouveaux messages
 - Bandeau flouté sur les profils, fait avec la photo de profil
 - Rechargement automatique après une coupure réseau ou un plantage de la page
+- Mini-fenêtre toujours visible et mode épuré
+- Vitesse de lecture gardée d'une vidéo à l'autre
+- Pastille de messages non lus sur l'icône, rappel de pause, taille de l'affichage
 - Mise à jour automatique, installée à la fermeture de l'app
 
 | Raccourci | Action |
@@ -24,6 +27,8 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 | Ctrl + , | Paramètres (aussi avec la roue dentée en bas à gauche) |
 | Ctrl + M | Messages |
 | Ctrl + E | Commentaires |
+| Ctrl + H | Mode épuré |
+| Ctrl + D | Mini-fenêtre |
 | F11 | Plein écran |
 
 La session et les réglages restent sur le PC, dans `%LOCALAPPDATA%\TikTokRust`. En plus de TikTok, l'app contacte seulement GitHub, pour chercher les mises à jour.

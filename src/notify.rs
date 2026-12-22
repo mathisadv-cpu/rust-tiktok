@@ -16,19 +16,22 @@ pub fn register() {
 }
 
 /// Une notification qui échoue ne doit jamais gêner l'app : l'erreur est ignorée.
-pub fn show(title: &str, body: &str, on_click: impl Fn() + Send + 'static) {
-    let _ = try_show(title, body, on_click);
+pub fn show(title: &str, body: &str, sound: bool, on_click: impl Fn() + Send + 'static) {
+    let _ = try_show(title, body, sound, on_click);
 }
 
 fn try_show(
     title: &str,
     body: &str,
+    sound: bool,
     on_click: impl Fn() + Send + 'static,
 ) -> windows::core::Result<()> {
     let xml = XmlDocument::new()?;
-    xml.LoadXml(h!(
-        r#"<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>"#
-    ))?;
+    xml.LoadXml(if sound {
+        h!(r#"<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>"#)
+    } else {
+        h!(r#"<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual><audio silent="true"/></toast>"#)
+    })?;
     // Texte posé par le DOM : aucun caractère d'un message ne peut casser le XML.
     let texts = xml.GetElementsByTagName(h!("text"))?;
     texts.Item(0)?.SetInnerText(&HSTRING::from(title))?;

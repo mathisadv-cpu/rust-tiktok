@@ -4,6 +4,7 @@ use std::path::Path;
 
 use windows::{
     Win32::{
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, RECT},
         System::{
             Registry::{
@@ -123,21 +124,30 @@ fn parse_placement(text: &str) -> Option<(RECT, bool)> {
         .then_some((RECT { left, top, right, bottom }, maximized == 1))
 }
 
-/// Replace la fenêtre (encore cachée) et indique si elle était agrandie.
+/// Replace la fenêtre, sans la montrer si `visible` est faux, et indique si elle était agrandie.
 /// Windows la ramène de lui-même à l'écran si le moniteur d'origine a disparu.
-pub fn restore_placement(hwnd: isize, file: &Path) -> bool {
+pub fn restore_placement(hwnd: isize, file: &Path, visible: bool) -> bool {
     let Some((rect, maximized)) =
         std::fs::read_to_string(file).ok().and_then(|text| parse_placement(&text))
     else {
         return false;
     };
     let placement = WINDOWPLACEMENT {
-        showCmd: SW_HIDE.0 as u32,
+        showCmd: if visible { SW_SHOWNORMAL } else { SW_HIDE }.0 as u32,
         rcNormalPosition: rect,
         ..empty_placement()
     };
     let _ = unsafe { SetWindowPlacement(HWND(hwnd as _), &placement) };
     maximized
+}
+
+/// Zone de l'écran actuel hors barre des tâches.
+pub fn work_area(hwnd: isize) -> Option<RECT> {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let monitor = MonitorFromWindow(HWND(hwnd as _), MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info).as_bool().then_some(info.rcWork)
+    }
 }
 
 pub fn open_in_browser(url: &str) {
