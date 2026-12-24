@@ -5,6 +5,9 @@
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
   const find = (name, root = document) => root.querySelector(`[data-e2e="${name}"]`);
   const settings = createSettingsPanel(post);
+  // Les noms de classe de TikTok changent d'une version à l'autre : on s'en passe, sauf pour
+  // les étapes d'ouverture du tiroir, nommées par la bibliothèque d'animation.
+  const OPEN_DRAWER = '[class*="drawer-enter"]';
   const text = (element) => element?.textContent.trim() ?? '';
 
   // Les premières vidéos arrivent avant les réglages : on garde ce choix-là dans la page.
@@ -66,7 +69,7 @@
     .ttr-banner div { min-width: 0; }
     .ttr-banner b, .ttr-banner span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ttr-banner span { color: rgba(255,255,255,.72); }
-    html.ttr-peek [class*="DivDrawerContainer"] { visibility: hidden !important; }
+    html.ttr-peek :is([class*="drawer-enter"], [class*="drawer-exit"]) { visibility: hidden !important; }
     html.ttr-cover [data-e2e="user-page"] { position: relative; isolation: isolate; padding-top: 160px !important; }
     html.ttr-cover [data-e2e="user-page"]::before { content: ""; position: absolute; z-index: -1; pointer-events: none;
       /* Déborde de 80px puis se fait recouper : le flou reste ainsi plein jusqu'aux bords. */
@@ -75,13 +78,17 @@
     html.ttr-cover [data-e2e="user-page"]::after { content: ""; position: absolute; z-index: -1; pointer-events: none;
       top: 90px; left: 0; right: 0; height: 121px; background: linear-gradient(transparent, var(--ttr-page, #000)); }
     /* TikTok anime sans arrêt le curseur invisible de la barre, ce qui recalcule la page à chaque image. */
-    [class*="DivProgressBar"]:not(:hover, :active) > [class*="DivProgressBarScrubHead"] { display: none !important; }
-    html.ttr-no-progress [data-e2e="anchoring-playback-chrome"]:not(:hover, :active) [class*="DivProgressBarContainer"] {
+    [data-e2e="anchoring-progress-bar"]:not(:hover, :active) [data-ttr="scrub-head"] { display: none !important; }
+    html.ttr-no-progress [data-e2e="anchoring-playback-chrome"]:not(:hover, :active) [data-e2e="anchoring-progress-bar"] {
       display: none !important; }
-    html.ttr-clean [class*="DivSideNavPlaceholderContainer"] { width: 0 !important; min-width: 0 !important; }
-    html.ttr-clean:not(.ttr-drawer) [class*="DivSideNavContainer"] { transform: translateX(-110%) !important; }
+    /* TikTok agrandit lui-même les vidéos de moins de 1080p, par-dessus notre rendu. */
+    video + canvas ~ tt-vod-sr-wrap { display: none !important; }
+    html.ttr-clean [data-ttr="nav-space"] { width: 0 !important; min-width: 0 !important; }
+    html.ttr-clean:not(.ttr-drawer) [data-ttr="nav"] { transform: translateX(-110%) !important; }
     html.ttr-clean :is([data-e2e="anchoring-description-layer"], [data-e2e="anchoring-scroll-controls"]) {
       opacity: 0 !important; pointer-events: none !important; }
+    html.ttr-fast :is([class*="comment-sidebar-transition"], [class*="drawer-enter"], [class*="drawer-exit"], [data-ttr="nav"], [data-ttr="nav"] *,
+      [data-e2e="recommend-list-item-container"]) { transition-duration: .14s !important; }
     @media (prefers-reduced-motion: reduce) { .ttr-banner { transition: none; } }
   `;
   let stack;
@@ -250,13 +257,41 @@
 
   // --- Lecture -----------------------------------------------------------------------
 
+  let nav = null;
+
+  /** Le menu est l'ancêtre fixe de son bouton Messages. */
+  function findNav() {
+    const button = find('nav-messages');
+    if (nav?.isConnected && nav.contains(button)) return nav;
+    nav = button;
+    while (nav && getComputedStyle(nav).position !== 'fixed') nav = nav.parentElement;
+    if (nav) {
+      nav.dataset.ttr = 'nav';
+      if (nav.parentElement) nav.parentElement.dataset.ttr = 'nav-space';
+    }
+    return nav;
+  }
+
+  function markScrubHeads() {
+    for (const slider of document.querySelectorAll('[data-e2e="anchoring-progress-bar"] [role="slider"]')) {
+      const head = slider.parentElement.previousElementSibling;
+      if (head && !head.dataset.ttr) head.dataset.ttr = 'scrub-head';
+    }
+  }
+
+  const fastScroll = createFastScroll(() => !!settings.get('fastMotion'));
+
   function updateLayout() {
+    findNav();
+    markScrubHeads();
+    fastScroll.equip();
     const root = document.documentElement.classList;
+    root.toggle('ttr-fast', !!settings.get('fastMotion'));
     const clean = !!(settings.get('cleanMode') || settings.isMini()) && !!find('anchoring-player-column');
     root.toggle('ttr-clean', clean);
     // Le tiroir des messages est dans le menu : on montre celui-ci le temps de l'ouvrir.
     root.toggle('ttr-drawer', clean && !root.contains('ttr-peek') &&
-      !!document.querySelector('[class*="DivDrawerContainer"]'));
+      !!document.querySelector(OPEN_DRAWER));
     root.toggle('ttr-no-progress', !!settings.get('hideProgress'));
   }
 
@@ -360,9 +395,9 @@
   /** Charge la liste sans rien montrer : tiroir masqué, copie figée du menu par-dessus. */
   async function peekList() {
     const button = find('nav-messages');
-    const nav = button?.closest('[class*="DivSideNavContainer"]');
+    const nav = findNav();
     // Ne jamais déranger une saisie ou un autre panneau ouvert.
-    if (!nav || isTyping() || document.querySelector('[class*="DivDrawerContainer"]')) return null;
+    if (!nav || isTyping() || document.querySelector(OPEN_DRAWER)) return null;
 
     addStyles();
     const box = nav.getBoundingClientRect();
@@ -372,6 +407,7 @@
     cover.style.cssText = `position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;` +
       `height:${box.height}px;z-index:2147483646;background:#000;pointer-events:none;overflow:hidden`;
     // La copie ne doit pas être prise pour le vrai menu.
+    delete cover.dataset.ttr;
     cover.querySelectorAll('[data-e2e]').forEach((e) => e.removeAttribute('data-e2e'));
     document.body.append(cover);
     document.documentElement.classList.add('ttr-peek');

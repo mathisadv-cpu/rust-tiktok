@@ -27,6 +27,16 @@ function forceBestSource(isEnabled) {
     return data;
   }
 
+  // Le lecteur repose les mêmes questions à chaque vidéo, et chacune bloque la page un instant.
+  if (window.MediaSource) {
+    const { isTypeSupported } = MediaSource;
+    const answers = new Map();
+    MediaSource.isTypeSupported = function (type) {
+      if (!answers.has(type)) answers.set(type, isTypeSupported.call(MediaSource, type));
+      return answers.get(type);
+    };
+  }
+
   const { parse } = JSON;
   JSON.parse = function (source, reviver) {
     const data = parse.call(this, source, reviver);

@@ -19,6 +19,7 @@ function createSettingsPanel(post) {
       ['vividColors', 'Couleurs plus vives', 'Sinon, les couleurs sont celles de la vidéo d’origine.'],
     ]],
     ['Lecture', [
+      ['fastMotion', 'Navigation rapide', 'Un cran de molette change de vidéo, et les animations de TikTok sont raccourcies.'],
       ['cleanMode', 'Mode épuré', 'Masque le menu et la description pendant les vidéos.'],
       ['keepSpeed', 'Garder la vitesse de lecture', 'Celle que tu choisis dans le lecteur s’applique aussi aux vidéos suivantes.'],
       ['hideProgress', 'Masquer la barre de progression', 'Elle revient quand la souris passe en bas de la vidéo. Allège la carte graphique.'],

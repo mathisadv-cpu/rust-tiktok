@@ -55,6 +55,8 @@ pub struct Settings {
     /// En pourcentage, 0 pour aucune.
     pub sharpness: u16,
     pub vivid_colors: bool,
+    /// Raccourcit les animations de TikTok ; un cran de molette change de vidéo.
+    pub fast_motion: bool,
 }
 
 impl Default for Settings {
@@ -81,6 +83,7 @@ impl Default for Settings {
             enhance: true,
             sharpness: 50,
             vivid_colors: false,
+            fast_motion: true,
         }
     }
 }

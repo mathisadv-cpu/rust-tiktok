@@ -16,6 +16,7 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 
 - Meilleure version de chaque vidéo choisie d'office (1080p quand elle existe)
 - Rendu haute précision par la carte graphique : netteté adaptative, dégradés sans bandes, couleurs inchangées
+- Navigation rapide : un cran de molette change de vidéo, animations raccourcies
 - Bannières dans l'app et notifications Windows pour les nouveaux messages
 - Bandeau flouté sur les profils, fait avec la photo de profil
 - Rechargement automatique après une coupure réseau ou un plantage de la page
