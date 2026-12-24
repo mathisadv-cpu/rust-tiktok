@@ -48,6 +48,13 @@ pub struct Settings {
     pub break_reminder: u16,
     pub taskbar_badge: bool,
     pub notification_sound: bool,
+    /// Ne laisse au lecteur que la meilleure version de chaque vidéo.
+    pub best_source: bool,
+    /// Rendu haute précision par la carte graphique.
+    pub enhance: bool,
+    /// En pourcentage, 0 pour aucune.
+    pub sharpness: u16,
+    pub vivid_colors: bool,
 }
 
 impl Default for Settings {
@@ -70,6 +77,10 @@ impl Default for Settings {
             break_reminder: 0,
             taskbar_badge: true,
             notification_sound: true,
+            best_source: true,
+            enhance: true,
+            sharpness: 50,
+            vivid_colors: false,
         }
     }
 }

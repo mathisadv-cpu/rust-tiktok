@@ -14,6 +14,8 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 
 ## Fonctions
 
+- Meilleure version de chaque vidéo choisie d'office (1080p quand elle existe)
+- Rendu haute précision par la carte graphique : netteté adaptative, dégradés sans bandes, couleurs inchangées
 - Bannières dans l'app et notifications Windows pour les nouveaux messages
 - Bandeau flouté sur les profils, fait avec la photo de profil
 - Rechargement automatique après une coupure réseau ou un plantage de la page
@@ -29,6 +31,7 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 | Ctrl + E | Commentaires |
 | Ctrl + H | Mode épuré |
 | Ctrl + D | Mini-fenêtre |
+| Ctrl + J | Comparer le rendu amélioré et le rendu normal |
 | F11 | Plein écran |
 
 La session et les réglages restent sur le PC, dans `%LOCALAPPDATA%\TikTokRust`. En plus de TikTok, l'app contacte seulement GitHub, pour chercher les mises à jour.

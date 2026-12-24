@@ -12,6 +12,12 @@ function createSettingsPanel(post) {
       ['pauseMinimized', 'Mettre en pause quand la fenêtre est réduite', 'La lecture reprend quand tu la rouvres. Libère aussi de la mémoire.'],
       ['mini'],
     ]],
+    ['Qualité vidéo', [
+      ['bestSource', 'Toujours la meilleure qualité', 'Prend la version 1080p quand elle existe. Utilise plus de données. Vaut pour les prochaines vidéos chargées.'],
+      ['enhance', 'Rendu haute précision', 'Image plus nette et dégradés sans bandes. Utilise la carte graphique, et s’arrête seul si le PC ne suit pas.'],
+      ['sharpness', 'Netteté', '', { 0: 'Aucune', 25: 'Légère', 50: 'Normale', 80: 'Forte' }],
+      ['vividColors', 'Couleurs plus vives', 'Sinon, les couleurs sont celles de la vidéo d’origine.'],
+    ]],
     ['Lecture', [
       ['cleanMode', 'Mode épuré', 'Masque le menu et la description pendant les vidéos.'],
       ['keepSpeed', 'Garder la vitesse de lecture', 'Celle que tu choisis dans le lecteur s’applique aussi aux vidéos suivantes.'],
@@ -32,7 +38,7 @@ function createSettingsPanel(post) {
     ]],
   ];
   const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['Ctrl + H', 'Mode épuré'],
-    ['Ctrl + D', 'Mini-fenêtre'], ['F11', 'Plein écran']];
+    ['Ctrl + D', 'Mini-fenêtre'], ['Ctrl + J', 'Comparer le rendu'], ['F11', 'Plein écran']];
 
   const CSS = `
     :host { all: initial; }
@@ -64,6 +70,7 @@ function createSettingsPanel(post) {
       background: #55555a; cursor: pointer; transition: background .15s; }
     input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
       background: #fff; transition: transform .15s; }
+    :is(input, select):disabled { opacity: .45; cursor: default; }
     input:checked { background: #fe2c55; }
     input:checked::after { transform: translateX(18px); }
     select, button.action { flex: none; padding: 7px 14px; border: 0; border-radius: 8px; background: #343438; color: #fff;
@@ -203,6 +210,7 @@ function createSettingsPanel(post) {
       if (control.type === 'checkbox') control.checked = state.settings[key];
       else control.value = state.settings[key];
     }
+    controls.sharpness.disabled = controls.vividColors.disabled = !state.settings.enhance;
     const { state: update, version } = state.update;
     updateText.textContent = {
       idle: '',

@@ -37,6 +37,7 @@ pub const APP_NAME: &str = "TikTok Rust";
 const PAGE_SCRIPT: &str = concat!(
     "(() => {\n",
     include_str!("scripts/settings.js"),
+    include_str!("scripts/video.js"),
     include_str!("scripts/main.js"),
     "})();"
 );

@@ -7,6 +7,15 @@
   const settings = createSettingsPanel(post);
   const text = (element) => element?.textContent.trim() ?? '';
 
+  // Les premières vidéos arrivent avant les réglages : on garde ce choix-là dans la page.
+  const BEST_SOURCE_KEY = 'ttr-best-source';
+  forceBestSource(() => settings.get('bestSource') ?? localStorage.getItem(BEST_SOURCE_KEY) !== '0');
+  const renderer = createVideoRenderer(() => ({
+    enabled: !!settings.get('enhance'),
+    sharpness: (settings.get('sharpness') ?? 0) * 0.0024,
+    vivid: settings.get('vividColors') ? 0.3 : 0,
+  }));
+
   async function waitFor(get, timeout = 6000) {
     const end = Date.now() + timeout;
     while (Date.now() < end) {
@@ -99,6 +108,19 @@
     showBanner({ name: `Version ${version} prête`, preview }, () => post({ type: 'install-update' }));
   }
 
+  function toggleEnhance() {
+    const enhance = !settings.get('enhance');
+    if (enhance) renderer.retry();
+    settings.set('enhance', enhance);
+    renderer.update();
+    const size = renderer.sourceSize();
+    stack?.replaceChildren();
+    showBanner({
+      name: enhance ? 'Rendu haute précision' : 'Rendu normal',
+      preview: size ? `Vidéo reçue en ${size}` : 'Aucune vidéo en cours',
+    }, null, 2000);
+  }
+
   function showBanner({ name, preview, avatar }, onClick, duration = 6000) {
     addStyles();
     if (!stack) {
@@ -165,7 +187,11 @@
       showUpdate,
       openConversation,
       setMinimized,
-      setState: settings.setState,
+      setState(state) {
+        settings.setState(state);
+        localStorage.setItem(BEST_SOURCE_KEY, state.settings.bestSource ? '1' : '0');
+        renderer.update();
+      },
       cacheCleared: settings.cacheCleared,
     }),
   });
@@ -183,6 +209,7 @@
       e.stopImmediatePropagation();
       return;
     } else if (ctrl && key === 'h') action = () => settings.set('cleanMode', !settings.get('cleanMode'));
+    else if (ctrl && key === 'j') action = toggleEnhance;
     else if (ctrl && key === 'd') action = () => post({ type: 'mini' });
     else if (ctrl && key === 'm') action = toggleChat;
     else if (ctrl && key === 'e') action = toggleComments;
@@ -276,6 +303,7 @@
     updateCover();
     updateLayout();
     updateSpeedLabel();
+    renderer.update();
   }, 250);
 
   const REMINDER_STEP = 15;
