@@ -1,18 +1,24 @@
 # TikTok Rust
 
-TikTok pour Windows, dans une fenêtre légère écrite en Rust.
+TikTok pour Windows, dans une fenêtre légère écrite en Rust, et pour Android.
 
 L'app affiche le site officiel tiktok.com avec WebView2, le moteur web déjà intégré à Windows. Likes, abonnements et messages sont donc ceux de ton compte, sans copie à synchroniser.
 
 Projet personnel, sans lien avec TikTok ni ByteDance.
 
-## Installer
+## Installer sur Windows
 
 Télécharge `TikTokRust-Setup-x.y.z.exe` dans la [dernière version](https://github.com/mathisadv-cpu/tiktok-rust/releases/latest) et lance-le. Pas besoin de droits administrateur.
 
 Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installateur n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 
-## Fonctions
+## Installer sur Android
+
+Télécharge `TikTokRust-Android-x.y.z.apk` dans la [dernière version](https://github.com/mathisadv-cpu/tiktok-rust/releases/latest) depuis ton téléphone et ouvre-le. Android demande d'autoriser l'installation depuis ton navigateur, puis, à la première mise à jour, depuis l'app elle-même. Il faut Android 8 ou plus récent.
+
+L'app affiche le site complet de TikTok, adapté au téléphone : vidéo plein écran, commentaires dans un panneau, barre de navigation en bas, messages. Elle s'appuie sur la WebView d'Android et elle est écrite en Kotlin : le code Rust, le rendu amélioré, la génération d'images et les thèmes sont réservés à Windows. Elle n'envoie pas de notification quand elle est fermée.
+
+## Fonctions sur Windows
 
 - Meilleure version de chaque vidéo choisie d'office (1080p quand elle existe)
 - Rendu haute précision par la carte graphique : netteté adaptative, dégradés sans bandes, couleurs inchangées
@@ -53,10 +59,14 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 L'installateur arrive dans `dist\`.
 
+Pour Android, avec un JDK 17 et le SDK Android 36, dans `android\` : `gradlew assembleRelease`. Le fichier `local.properties` y indique `sdk.dir` et, pour une version publiée, `signature` (un fichier avec `storeFile` et `password`). Une mise à jour doit être signée avec la même clé que la version installée.
+
 ## Publier une version
 
 1. Changer `version` dans `Cargo.toml` et décrire les nouveautés en haut de `CHANGELOG.md` : `cargo test` échoue si elles manquent.
 2. Compiler comme ci-dessus.
 3. Créer une version GitHub avec le tag `vX.Y.Z`, y joindre `TikTokRust-Setup-X.Y.Z.exe` et reprendre le même texte.
+
+Joindre aussi `TikTokRust-Android-X.Y.Z.apk`, même s'il n'a pas changé : l'app Android le cherche dans la dernière version. Sa version est dans `android/app/build.gradle.kts` et ses nouveautés dans `android/app/src/main/assets/nouveautes.md`.
 
 Les apps installées la trouvent d'elles-mêmes. Elles vérifient l'empreinte SHA-256 donnée par GitHub avant de l'installer.
