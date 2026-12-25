@@ -55,8 +55,25 @@ pub struct Settings {
     /// En pourcentage, 0 pour aucune.
     pub sharpness: u16,
     pub vivid_colors: bool,
+    /// Agrandissement par réseau de neurones : `off`, `auto` ou `always`.
+    pub ai_upscale: String,
+    /// Images générées : `off`, `x2` à `x8`, `f60` à `f240` ou `screen`. Lu par video.js.
+    pub frame_gen: String,
     /// Raccourcit les animations de TikTok ; un cran de molette change de vidéo.
     pub fast_motion: bool,
+    /// Nom d'un thème de theme.js, ou `custom`.
+    pub theme: String,
+    pub custom_background: String,
+    pub custom_accent: String,
+    /// Fond de l'app : `none`, `gradient`, `video` ou `image`.
+    pub backdrop: String,
+    /// En pixels.
+    pub backdrop_blur: u16,
+    /// En pourcentage, comme la transparence.
+    pub backdrop_dim: u16,
+    pub menu_transparency: u16,
+    pub font: String,
+    pub corners: String,
 }
 
 impl Default for Settings {
@@ -83,7 +100,18 @@ impl Default for Settings {
             enhance: true,
             sharpness: 50,
             vivid_colors: false,
+            ai_upscale: "off".into(),
+            frame_gen: "off".into(),
             fast_motion: true,
+            theme: "original".into(),
+            custom_background: "#101820".into(),
+            custom_accent: "#ff7a59".into(),
+            backdrop: "none".into(),
+            backdrop_blur: 0,
+            backdrop_dim: 45,
+            menu_transparency: 70,
+            font: "default".into(),
+            corners: "default".into(),
         }
     }
 }

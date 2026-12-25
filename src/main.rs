@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod links;
+mod news;
 mod notify;
 mod platform;
 mod settings;
@@ -36,7 +37,12 @@ pub const APP_NAME: &str = "TikTok Rust";
 
 const PAGE_SCRIPT: &str = concat!(
     "(() => {\n",
+    include_str!("scripts/theme.js"),
     include_str!("scripts/settings.js"),
+    include_str!("scripts/gpu.js"),
+    include_str!("scripts/model.js"),
+    include_str!("scripts/upscale.js"),
+    include_str!("scripts/frames.js"),
     include_str!("scripts/video.js"),
     include_str!("scripts/motion.js"),
     include_str!("scripts/main.js"),
@@ -51,6 +57,7 @@ const MINI_MIN_SIZE: LogicalSize<f64> = LogicalSize::new(220.0, 360.0);
 const PAGE_MIN_WIDTH: f64 = 420.0;
 
 const FIRST_UPDATE_CHECK: Duration = Duration::from_secs(15);
+const MAX_PICTURE: usize = 12 * 1024 * 1024;
 const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Messages envoyés par nos scripts. Tout le reste est ignoré.
@@ -67,6 +74,10 @@ enum PageMessage {
     ClearCache,
     /// Entre dans la mini-fenêtre ou en sort.
     Mini,
+    /// La fenêtre des nouveautés a été fermée.
+    NewsSeen,
+    /// Image de fond, réduite par la page puis encodée en base64.
+    SetBackdrop { data: String },
     Unread { count: u32 },
 }
 
@@ -84,6 +95,7 @@ struct PageState<'a> {
     version: &'static str,
     settings: &'a Settings,
     update: &'a update::Status,
+    news: &'a news::News,
     fullscreen: bool,
     mini: bool,
 }
@@ -132,6 +144,12 @@ fn call_page(webview: &Option<WebView>, function: &str, argument: &impl Serializ
     if let (Some(webview), Ok(json)) = (webview, serde_json::to_string(argument)) {
         let _ = webview.evaluate_script(&format!("window.__ttr?.{function}({json})"));
     }
+}
+
+/// Base64, et d'une taille plausible : la page réduit les images avant de les envoyer.
+fn is_picture(data: &str) -> bool {
+    (1..=MAX_PICTURE).contains(&data.len())
+        && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
 }
 
 fn is_network_error(args: &ICoreWebView2NavigationCompletedEventArgs) -> bool {
@@ -342,7 +360,11 @@ fn run(
     }
 
     let navigation = Rc::new(Cell::new(0));
-    let mut context = WebContext::new(Some(data_dir.join("webview")));
+    let web_dir = data_dir.join("webview");
+    let backdrop_file = data_dir.join("backdrop.txt");
+    let news_file = data_dir.join("version.txt");
+    let mut news = news::News::load(&news_file, web_dir.exists());
+    let mut context = WebContext::new(Some(web_dir));
     let mut webview = Some(build_webview(&window, &mut context, &proxy, &navigation, settings.start_page.url())?);
     apply_zoom(&webview, &window, &settings, false);
 
@@ -443,7 +465,21 @@ fn run(
                             window.request_user_attention(Some(UserAttentionType::Informational));
                         }
                     }
-                    AppEvent::Page(PageMessage::Ready) => refresh = true,
+                    AppEvent::Page(PageMessage::Ready) => {
+                        refresh = true;
+                        if let Ok(picture) = std::fs::read_to_string(&backdrop_file) {
+                            call_page(&webview, "setBackdrop", &picture);
+                        }
+                    }
+                    AppEvent::Page(PageMessage::SetBackdrop { data }) => {
+                        if is_picture(&data) && let Err(error) = std::fs::write(&backdrop_file, data) {
+                            platform::show_error(&format!("Impossible d'enregistrer l'image :\n{error}"));
+                        }
+                    }
+                    AppEvent::Page(PageMessage::NewsSeen) => {
+                        news.mark_seen(&news_file);
+                        refresh = true;
+                    }
                     AppEvent::Page(PageMessage::Settings { settings: mut new }) => {
                         if new.autostart != settings.autostart {
                             platform::set_autostart(new.autostart);
@@ -557,6 +593,7 @@ fn run(
                         version: update::VERSION,
                         settings: &settings,
                         update: &status,
+                        news: &news,
                         fullscreen: wanted,
                         mini,
                     };

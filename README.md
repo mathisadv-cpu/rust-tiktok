@@ -16,6 +16,9 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 
 - Meilleure version de chaque vidéo choisie d'office (1080p quand elle existe)
 - Rendu haute précision par la carte graphique : netteté adaptative, dégradés sans bandes, couleurs inchangées
+- 16 thèmes clairs ou sombres, couleurs au choix, police, et fond personnalisé : dégradé, lumière de la vidéo ou image
+- Agrandissement par IA des vidéos en basse qualité, au choix
+- Génération d'images, de x2 à x8 ou jusqu'à la fréquence de l'écran, au choix
 - Navigation rapide : un cran de molette change de vidéo, animations raccourcies
 - Bannières dans l'app et notifications Windows pour les nouveaux messages
 - Bandeau flouté sur les profils, fait avec la photo de profil
@@ -23,7 +26,7 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 - Mini-fenêtre toujours visible et mode épuré
 - Vitesse de lecture gardée d'une vidéo à l'autre
 - Pastille de messages non lus sur l'icône, rappel de pause, taille de l'affichage
-- Mise à jour automatique, installée à la fermeture de l'app
+- Mise à jour automatique, installée à la fermeture de l'app, avec une fenêtre qui présente les nouveautés
 
 | Raccourci | Action |
 |---|---|
@@ -36,6 +39,8 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 | F11 | Plein écran |
 
 La session et les réglages restent sur le PC, dans `%LOCALAPPDATA%\TikTokRust`. En plus de TikTok, l'app contacte seulement GitHub, pour chercher les mises à jour.
+
+Le réseau d'agrandissement vient d'Anime4K (licence MIT) : voir [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Compiler
 
@@ -50,7 +55,8 @@ L'installateur arrive dans `dist\`.
 
 ## Publier une version
 
-1. Changer `version` dans `Cargo.toml`, puis compiler comme ci-dessus.
-2. Créer une version GitHub avec le tag `vX.Y.Z` et y joindre `TikTokRust-Setup-X.Y.Z.exe`.
+1. Changer `version` dans `Cargo.toml` et décrire les nouveautés en haut de `CHANGELOG.md` : `cargo test` échoue si elles manquent.
+2. Compiler comme ci-dessus.
+3. Créer une version GitHub avec le tag `vX.Y.Z`, y joindre `TikTokRust-Setup-X.Y.Z.exe` et reprendre le même texte.
 
 Les apps installées la trouvent d'elles-mêmes. Elles vérifient l'empreinte SHA-256 donnée par GitHub avant de l'installer.

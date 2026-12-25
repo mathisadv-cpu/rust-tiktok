@@ -1,9 +1,22 @@
 // Panneau de paramètres. Vit dans un shadow DOM : ni le style ni le code de TikTok ne l'atteignent.
-function createSettingsPanel(post) {
+function createSettingsPanel(post, getVideo, theme) {
   const GROUPS = [
     ['Mises à jour', [
       ['autoUpdate', 'Mise à jour automatique', 'Téléchargée en arrière-plan, installée quand tu fermes l’app.'],
       ['update'],
+      ['news'],
+    ]],
+    ['Apparence', [
+      ['themes'],
+      ['customBackground', 'Couleur du fond', '', 'color'],
+      ['customAccent', 'Couleur des boutons', '', 'color'],
+      ['backdrop', 'Fond de l’app', '', { none: 'Uni', gradient: 'Dégradé', video: 'Lumière de la vidéo', image: 'Mon image' }],
+      ['picture'],
+      ['backdropDim', 'Atténuer le fond', 'Plus c’est haut, plus le texte reste lisible.', [0, 90, 5]],
+      ['backdropBlur', 'Flou de l’image', '', [0, 60, 2]],
+      ['menuTransparency', 'Transparence des menus', '', [0, 100, 5]],
+      ['font', 'Police', '', Object.fromEntries(Object.entries(FONTS).map(([key, [name]]) => [key, name]))],
+      ['corners', 'Coins de la vidéo', '', { default: 'Normaux', square: 'Carrés', round: 'Très arrondis' }],
     ]],
     ['Démarrage et fenêtre', [
       ['startPage', 'Page d’ouverture', '', { foryou: 'Pour toi', following: 'Suivis', friends: 'Amis', messages: 'Messages' }],
@@ -17,6 +30,11 @@ function createSettingsPanel(post) {
       ['enhance', 'Rendu haute précision', 'Image plus nette et dégradés sans bandes. Utilise la carte graphique, et s’arrête seul si le PC ne suit pas.'],
       ['sharpness', 'Netteté', '', { 0: 'Aucune', 25: 'Légère', 50: 'Normale', 80: 'Forte' }],
       ['vividColors', 'Couleurs plus vives', 'Sinon, les couleurs sont celles de la vidéo d’origine.'],
+      ['aiUpscale', 'Agrandissement par IA', '', { off: 'Désactivé', auto: 'Quand c’est utile', always: 'Toujours' }],
+      ['frameGen', 'Génération d’images', '', { off: 'Désactivée',
+        'Multiplier': { x2: 'x2', x4: 'x4', x6: 'x6', x8: 'x8' },
+        'Images par seconde': { f60: '60', f90: '90', f120: '120', f144: '144', f165: '165', f240: '240', screen: 'Max. écran' } }],
+      ['videoStatus'],
     ]],
     ['Lecture', [
       ['fastMotion', 'Navigation rapide', 'Un cran de molette change de vidéo, et les animations de TikTok sont raccourcies.'],
@@ -41,58 +59,115 @@ function createSettingsPanel(post) {
   const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['Ctrl + H', 'Mode épuré'],
     ['Ctrl + D', 'Mini-fenêtre'], ['Ctrl + J', 'Comparer le rendu'], ['F11', 'Plein écran']];
 
+  const AI_HINTS = {
+    off: 'Un réseau de neurones redessine les détails des vidéos en basse qualité.',
+    auto: 'S’active si la vidéo est plus petite que sa taille à l’écran. En 1080p, ça n’arrive guère qu’en 4K.',
+    always: 'Contours plus marqués même en 1080p, mais un peu moins fidèles à la vidéo d’origine.',
+  };
+  const FRAME_HINTS = {
+    off: 'Ajoute des images calculées entre celles de la vidéo, pour des mouvements plus fluides.',
+    low: 'Une image sur deux est calculée. C’est le réglage le plus fidèle.',
+    middle: 'Plus fluide. Les gestes rapides peuvent se déformer un peu, surtout les mains et les contours.',
+    high: 'La plupart des images sont calculées : plus il y en a, plus les défauts se voient sur les gestes rapides. ' +
+      'Inutile de dépasser la fréquence de ton écran.',
+  };
+
+  /** `video` vient du rendu vidéo ; il manque quand rien ne joue. */
+  function describeVideo(video) {
+    if (!state.settings.enhance) return 'Active le rendu haute précision pour utiliser ces deux réglages.';
+    if (!video) return 'Aucune vidéo en cours.';
+    const parts = [`${video.from.join(' × ')} affichée en ${video.to.join(' × ')}`];
+    if (video.ai) parts.push('IA active');
+    else if (video.shed.ai) parts.push('IA coupée, le PC ne suit pas');
+    else if (state.settings.aiUpscale === 'auto') parts.push('IA inutile ici');
+    if (video.shed.frames) parts.push('génération coupée, le PC ne suit pas');
+    else if (video.running && video.rate) {
+      parts.push(`${Math.round(video.source)} → ${Math.round(video.rate)} images/s (écran : ${Math.round(video.hertz)} Hz)`);
+    }
+    return `${parts.join(' · ')}.`;
+  }
+
   const CSS = `
     :host { all: initial; }
     * { box-sizing: border-box; font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; }
     .gear { position: fixed; left: 16px; bottom: 56px; z-index: 2147483645; width: 36px; height: 36px; padding: 8px;
-      border: 0; border-radius: 50%; background: #2a2a2c; color: #fff; cursor: pointer; opacity: .75; }
-    .gear:hover, .gear:focus-visible { opacity: 1; background: #3c3c3f; }
+      border: 0; border-radius: 50%; background: var(--control); color: var(--text); cursor: pointer; opacity: .75; }
+    .gear:hover, .gear:focus-visible { opacity: 1; background: var(--hover); }
     .gear[hidden] { display: none; }
     .gear.quiet:not(:hover, :focus-visible) { opacity: .35; }
     .restore { left: auto; bottom: auto; top: 14px; right: 14px; width: 48px; height: 48px; padding: 12px; }
     .restore svg { width: 24px; height: 24px; }
     .gear.dot::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px;
-      border-radius: 50%; background: #fe2c55; }
+      border-radius: 50%; background: var(--accent); }
     svg { display: block; width: 20px; height: 20px; }
     dialog { width: min(540px, calc(100vw - 32px)); max-height: min(760px, calc(100vh - 32px)); padding: 0; border: 0;
-      border-radius: 14px; background: #1b1b1d; color: #f3f3f4; font-size: 14px; line-height: 1.4; overflow: hidden;
+      border-radius: 14px; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.4; overflow: hidden;
       box-shadow: 0 24px 70px rgba(0,0,0,.6); }
     dialog[open] { display: flex; flex-direction: column; }
     dialog::backdrop { background: rgba(0,0,0,.6); }
     header { display: flex; align-items: center; justify-content: space-between; padding: 16px 12px 10px 24px; }
     h2 { margin: 0; font-size: 20px; font-weight: 600; }
-    main { padding: 0 24px 22px; overflow-y: auto; scrollbar-color: #55555a transparent; }
-    h3 { margin: 20px 0 4px; font-size: 13px; font-weight: 600; color: #a9a9b0; }
+    main { padding: 0 24px 22px; overflow-y: auto; scrollbar-color: var(--off) transparent; }
+    h3 { margin: 20px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 48px; padding: 7px 0; }
-    .row + .row { border-top: 1px solid #2c2c2f; }
+    .row + .row { border-top: 1px solid var(--line); }
     label.row { cursor: pointer; }
-    .hint { display: block; color: #a9a9b0; font-size: 12.5px; }
-    input { appearance: none; flex: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 12px;
-      background: #55555a; cursor: pointer; transition: background .15s; }
-    input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+    .hint { display: block; color: var(--muted); font-size: 12.5px; }
+    .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; padding: 8px 0 12px; }
+    .theme { padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+    .theme span { display: block; height: 44px; margin-bottom: 5px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+    .theme:hover { color: var(--text); }
+    .theme[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+    .theme[aria-pressed="true"] span { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+    .row[hidden] { display: none; }
+    input[type="color"] { width: 48px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+    input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+    input[type="color"]::-webkit-color-swatch { border: 1px solid var(--off); border-radius: 8px; }
+    input[type="range"] { flex: none; width: 170px; accent-color: var(--accent); cursor: pointer; }
+    input[type="checkbox"] { appearance: none; flex: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 12px;
+      background: var(--off); cursor: pointer; transition: background .15s; }
+    input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
       background: #fff; transition: transform .15s; }
     :is(input, select):disabled { opacity: .45; cursor: default; }
-    input:checked { background: #fe2c55; }
-    input:checked::after { transform: translateX(18px); }
-    select, button.action { flex: none; padding: 7px 14px; border: 0; border-radius: 8px; background: #343438; color: #fff;
+    input[type="checkbox"]:checked { background: var(--accent); }
+    input[type="checkbox"]:checked::after { transform: translateX(18px); }
+    optgroup { color: var(--muted); font-style: normal; font-weight: 600; }
+    option { color: var(--text); }
+    select, button.action { flex: none; padding: 7px 14px; border: 0; border-radius: 8px; background: var(--control); color: var(--text);
       font-size: 14px; cursor: pointer; }
-    select:hover, button.action:hover:enabled { background: #434348; }
+    select { max-width: 150px; }
+    select:hover, button.action:hover:enabled { background: var(--hover); }
     button.action:disabled { opacity: .55; cursor: default; }
-    button.primary { background: #fe2c55; }
-    button.primary:hover:enabled { background: #e8204a; }
-    .close { width: 36px; height: 36px; padding: 8px; border: 0; border-radius: 8px; background: none; color: #fff; cursor: pointer; }
-    .close:hover { background: #343438; }
-    :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    button.primary { background: var(--accent); color: var(--on-accent); }
+    button.primary:hover:enabled { background: color-mix(in srgb, var(--accent) 88%, #000); }
+    .close { width: 36px; height: 36px; padding: 8px; border: 0; border-radius: 8px; background: none; color: var(--text); cursor: pointer; }
+    .close:hover { background: var(--control); }
+    :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+    .news { width: min(480px, calc(100vw - 32px)); }
+    .news header { padding: 24px 28px 8px; }
+    .news main { padding: 0 28px 8px; }
+    .news h3:first-child { margin-top: 6px; }
+    ul { margin: 0; padding: 0; list-style: none; }
+    li { padding: 10px 0; color: var(--muted); }
+    li b { display: block; color: var(--text); font-size: 15px; font-weight: 600; }
+    footer { padding: 14px 28px 24px; }
+    footer button.action { width: 100%; padding: 11px; font-weight: 600; }
     .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin-top: 8px; }
     .keys div { display: flex; justify-content: space-between; }
-    kbd { color: #a9a9b0; font-size: 13px; }
+    kbd { color: var(--muted); font-size: 13px; }
     @media (max-width: 480px) { .keys { grid-template-columns: 1fr; } }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   `;
 
   let state = null;
   let host, dialog, gear, restore, updateText, updateButton, cacheText, cacheButton;
+  let statusText, news, newsTitle, newsBody;
+  let newsShown = false;
   const controls = {};
+  const lines = {};
+  const galleries = [];
+  let pictureText;
+  const hints = {};
 
   function element(tag, properties = {}, ...children) {
     const e = Object.assign(document.createElement(tag), properties);
@@ -111,9 +186,15 @@ function createSettingsPanel(post) {
     return svg;
   }
 
-  function change(key, value) {
-    state.settings = { ...state.settings, [key]: value };
+  /** Montre l'effet tout de suite, sans encore enregistrer. */
+  function preview(changes) {
+    state.settings = { ...state.settings, ...changes };
+    theme.apply(state.settings);
     render();
+  }
+
+  function change(key, value) {
+    preview({ [key]: value });
     post({ type: 'settings', settings: state.settings });
   }
 
@@ -132,6 +213,14 @@ function createSettingsPanel(post) {
       updateText = text;
       updateText.setAttribute('role', 'status');
       return line;
+    }
+    if (key === 'news') {
+      const button = element('button', { type: 'button', className: 'action', textContent: 'Voir' });
+      button.onclick = () => {
+        dialog.close();
+        showNews();
+      };
+      return row('div', 'Nouveautés', 'Ce que la dernière version a ajouté.', button)[0];
     }
     if (key === 'mini') {
       const button = element('button', { type: 'button', className: 'action', textContent: 'Ouvrir' });
@@ -152,9 +241,49 @@ function createSettingsPanel(post) {
       cacheText.setAttribute('role', 'status');
       return line;
     }
+    if (key === 'themes') return buildGallery();
+    if (key === 'picture') {
+      const input = element('input', { type: 'file', accept: 'image/*', hidden: true });
+      const button = element('button', { type: 'button', className: 'action', textContent: 'Choisir' });
+      button.onclick = () => input.click();
+      input.onchange = async () => {
+        const [file] = input.files;
+        input.value = '';
+        if (!file) return;
+        try {
+          const data = await preparePicture(file);
+          await theme.setPicture(data);
+          post({ type: 'set-backdrop', data });
+          pictureText.textContent = 'Image enregistrée sur ton PC, jamais envoyée.';
+        } catch {
+          pictureText.textContent = 'Cette image est illisible. Essaie en JPG ou en PNG.';
+        }
+      };
+      const [line, text] = row('div', 'Ton image', 'Elle reste sur ton PC.', button);
+      line.append(input);
+      pictureText = text;
+      lines.picture = line;
+      return line;
+    }
+    if (key === 'videoStatus') {
+      const [line, text] = row('div', 'Vidéo en cours', '', '');
+      statusText = text;
+      return line;
+    }
     let control;
-    if (options) {
-      control = element('select', {}, ...Object.entries(options).map(([value, name]) => new Option(name, value)));
+    if (options === 'color') {
+      control = element('input', { type: 'color' });
+      control.oninput = () => preview({ [key]: control.value });
+      control.onchange = () => change(key, control.value);
+    } else if (Array.isArray(options)) {
+      const [min, max, step] = options;
+      control = element('input', { type: 'range', min, max, step });
+      control.oninput = () => preview({ [key]: Number(control.value) });
+      control.onchange = () => change(key, Number(control.value));
+    } else if (options) {
+      const list = (entries) => Object.entries(entries).map(([value, name]) => (typeof name === 'string'
+        ? new Option(name, value) : element('optgroup', { label: value }, ...list(name))));
+      control = element('select', {}, ...list(options));
       control.onchange = () => change(key, typeof state.settings[key] === 'number' ? Number(control.value) : control.value);
     } else {
       control = element('input', { type: 'checkbox' });
@@ -162,7 +291,50 @@ function createSettingsPanel(post) {
       control.onchange = () => change(key, control.checked);
     }
     controls[key] = control;
-    return row('label', title, hint || undefined, control)[0];
+    const dynamic = key === 'aiUpscale' || key === 'frameGen';
+    const [line, text] = row('label', title, dynamic ? '' : hint || undefined, control);
+    if (dynamic) hints[key] = text;
+    lines[key] = line;
+    return line;
+  }
+
+  function buildGallery() {
+    const gallery = element('div', { className: 'themes' });
+    gallery.setAttribute('role', 'group');
+    gallery.setAttribute('aria-label', 'Thème');
+    const add = (key, name) => {
+      const button = element('button', { type: 'button', className: 'theme' }, element('span'), name);
+      button.dataset.theme = key;
+      button.onclick = () => change('theme', key);
+      gallery.append(button);
+    };
+    for (const [key, { name }] of Object.entries(THEMES)) add(key, name);
+    add('custom', 'Perso');
+    galleries.push(gallery);
+    return gallery;
+  }
+
+  function renderAppearance() {
+    const { settings } = state;
+    const p = theme.palette() ?? buildPalette(settings);
+    // Le panneau suit le thème ; celui d'origine garde ses gris.
+    const plain = settings.theme === 'original';
+    const mix = (amount) => mixHex(plain ? '#1b1b1d' : p.raised, p.ink, amount);
+    const colors = { bg: mix(0), text: p.text, muted: mix(0.62), line: mix(0.08), control: mix(0.11), hover: mix(0.18), off: mix(0.27),
+      accent: p.accent, 'on-accent': p.onAccent };
+    for (const [name, value] of Object.entries(colors)) host.style.setProperty(`--${name}`, value);
+    for (const button of galleries.flatMap((gallery) => [...gallery.children])) {
+      const { theme: key } = button.dataset;
+      const { background, accent } = key === 'custom' ? { background: settings.customBackground, accent: settings.customAccent } : THEMES[key];
+      button.firstChild.style.background = `linear-gradient(135deg, ${background} 58%, ${accent} 58%)`;
+      button.setAttribute('aria-pressed', String(settings.theme === key));
+    }
+    const shown = {
+      customBackground: settings.theme === 'custom', customAccent: settings.theme === 'custom',
+      picture: settings.backdrop === 'image', backdropBlur: settings.backdrop === 'image',
+      backdropDim: settings.backdrop === 'image' || settings.backdrop === 'video', menuTransparency: settings.backdrop !== 'none',
+    };
+    for (const [key, visible] of Object.entries(shown)) lines[key].hidden = !visible;
   }
 
   function build() {
@@ -198,7 +370,16 @@ function createSettingsPanel(post) {
     dialog.onmousedown = (e) => {
       if (e.target === dialog) dialog.close();
     };
-    shadow.append(gear, restore, dialog);
+
+    newsBody = element('div');
+    const done = element('button', { type: 'button', className: 'action primary', textContent: 'C’est parti' });
+    done.onclick = () => news.close();
+    const gallery = element('section', {}, element('h3', { textContent: 'Choisis ton thème' }), buildGallery(), element('h3', { textContent: 'Les nouveautés' }));
+    news = element('dialog', { className: 'news' }, element('header', {}, newsTitle = element('h2')), element('main', {}, gallery, newsBody), element('footer', {}, done));
+    news.setAttribute('aria-label', 'Nouveautés de TikTok Rust');
+    // Fermée par le bouton ou avec Échap : dans les deux cas, on ne la remontre pas.
+    news.onclose = () => state.news.unseen && post({ type: 'news-seen' });
+    shadow.append(gear, restore, dialog, news);
     return root;
   }
 
@@ -207,11 +388,17 @@ function createSettingsPanel(post) {
     host ??= build();
     // TikTok peut reconstruire la page : on se remet en place si besoin.
     if (!host.isConnected) document.documentElement.append(host);
+    renderAppearance();
     for (const [key, control] of Object.entries(controls)) {
       if (control.type === 'checkbox') control.checked = state.settings[key];
       else control.value = state.settings[key];
     }
-    controls.sharpness.disabled = controls.vividColors.disabled = !state.settings.enhance;
+    for (const key of ['sharpness', 'vividColors', 'aiUpscale', 'frameGen']) controls[key].disabled = !state.settings.enhance;
+    const { aiUpscale, frameGen } = state.settings;
+    hints.aiUpscale.textContent = AI_HINTS[aiUpscale] ?? '';
+    hints.frameGen.textContent = FRAME_HINTS[
+      { off: 'off', x2: 'low', f60: 'low', x4: 'middle', f90: 'middle', f120: 'middle' }[frameGen] ?? 'high'];
+    renderStatus();
     const { state: update, version } = state.update;
     updateText.textContent = {
       idle: '',
@@ -228,22 +415,43 @@ function createSettingsPanel(post) {
     gear.hidden = fullscreen || state.mini;
     gear.classList.toggle('quiet', state.settings.cleanMode);
     restore.hidden = fullscreen || !state.mini;
+    if (state.news.unseen && !newsShown) {
+      newsShown = true;
+      showNews();
+    }
+  }
+
+  function renderStatus() {
+    if (statusText) statusText.textContent = describeVideo(getVideo());
+  }
+
+  function showNews() {
+    const { releases } = state.news;
+    newsTitle.textContent = `Quoi de neuf dans la ${state.version}`;
+    newsBody.replaceChildren(...releases.flatMap(({ version, items }, i) => [
+      ...(i ? [element('h3', { textContent: `Version ${version}` })] : []),
+      element('ul', {}, ...items.map(([title, text]) => element('li', {}, element('b', { textContent: title }), text[0].toUpperCase() + text.slice(1)))),
+    ]));
+    news.showModal();
   }
 
   function toggle() {
     render();
-    if (!dialog) return;
+    if (!dialog || news.open) return;
     if (dialog.open) dialog.close();
     else dialog.showModal();
   }
 
   addEventListener('DOMContentLoaded', render);
   document.addEventListener('fullscreenchange', render);
-  setInterval(() => host && !host.isConnected && render(), 1000);
+  setInterval(() => {
+    if (host && !host.isConnected) render();
+    if (dialog?.open) renderStatus();
+  }, 1000);
 
   return {
     toggle,
-    isOpen: () => !!dialog?.open,
+    isOpen: () => !!(dialog?.open || news?.open),
     get: (key) => state?.settings[key],
     set: (key, value) => state && change(key, value),
     isMini: () => !!state?.mini,

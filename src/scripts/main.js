@@ -4,7 +4,8 @@
 
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
   const find = (name, root = document) => root.querySelector(`[data-e2e="${name}"]`);
-  const settings = createSettingsPanel(post);
+  const theme = createTheme();
+  const settings = createSettingsPanel(post, () => renderer.status(), theme);
   // Les noms de classe de TikTok changent d'une version à l'autre : on s'en passe, sauf pour
   // les étapes d'ouverture du tiroir, nommées par la bibliothèque d'animation.
   const OPEN_DRAWER = '[class*="drawer-enter"]';
@@ -17,6 +18,8 @@
     enabled: !!settings.get('enhance'),
     sharpness: (settings.get('sharpness') ?? 0) * 0.0024,
     vivid: settings.get('vividColors') ? 0.3 : 0,
+    ai: settings.get('aiUpscale') ?? 'off',
+    frames: settings.get('frameGen') ?? 'off',
   }));
 
   async function waitFor(get, timeout = 6000) {
@@ -195,10 +198,12 @@
       openConversation,
       setMinimized,
       setState(state) {
+        theme.apply(state.settings);
         settings.setState(state);
         localStorage.setItem(BEST_SOURCE_KEY, state.settings.bestSource ? '1' : '0');
         renderer.update();
       },
+      setBackdrop: theme.setPicture,
       cacheCleared: settings.cacheCleared,
     }),
   });

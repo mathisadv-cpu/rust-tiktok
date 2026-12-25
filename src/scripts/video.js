@@ -54,6 +54,13 @@ function forceBestSource(isEnabled) {
  * reste dessous : si quelque chose échoue, on retire le canvas et elle réapparaît.
  */
 function createVideoRenderer(options) {
+  /** « x4 » : quatre fois plus d'images. « f120 » : 120 images par seconde. */
+  function parseRate(choice = '') {
+    if (choice === 'screen') return { fps: 1000 };
+    const value = Number(choice.slice(1));
+    return value ? (choice[0] === 'x' ? { times: value } : { fps: value }) : null;
+  }
+
   const HEADER = `#version 300 es
     precision highp float;
     uniform sampler2D image;
@@ -115,13 +122,13 @@ function createVideoRenderer(options) {
 
   // 4. Netteté adaptative (principe du CAS d'AMD) sur la luminance seule : les couleurs ne bougent pas.
   const FINISH = `${HEADER}
-    uniform float sharpness, vivid, seed;
+    uniform float sharpness, vivid, seed, flip;
     vec3 load(ivec2 p) {
       return clamp(texelFetch(image, clamp(p, ivec2(0), textureSize(image, 0) - 1), 0).rgb, 0., 1.);
     }
     void main() {
       ivec2 p = ivec2(gl_FragCoord.xy);
-      p.y = textureSize(image, 0).y - 1 - p.y;
+      if (flip > .5) p.y = textureSize(image, 0).y - 1 - p.y;
       vec3 color = load(p);
       float e = dot(color, LUMA);
       float n = dot(load(p - ivec2(0, 1)), LUMA), s = dot(load(p + ivec2(0, 1)), LUMA);
@@ -141,43 +148,18 @@ function createVideoRenderer(options) {
       result = vec4(clamp(color + noise / 255., 0., 1.), 1.);
     }`;
 
-  const VERTEX = `#version 300 es
-    void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1., 0, 1); }`;
-
   const refused = new WeakSet();
-  let canvas, gl, programs, source, targets;
+  let player = null;
+  let canvas, gl, gpu, programs, source, targets, upscaler, interpolator;
   let reader = null;
   let video = null;
   let request = 0;
   let layout = null;
   let failures = 0;
-  let frames = { seen: 0, missed: 0, last: 0, bad: 0 };
-
-  function compile(fragment) {
-    const program = gl.createProgram();
-    for (const [type, code] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, code);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('shader');
-    const uniforms = {};
-    for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
-      const { name } = gl.getActiveUniform(program, i);
-      uniforms[name] = gl.getUniformLocation(program, name);
-    }
-    return { program, uniforms };
-  }
-
-  function createTexture() {
-    const texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, gl.NEAREST);
-    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
-    return texture;
-  }
+  let frames = { seen: 0, missed: 0, last: 0, time: 0, from: 0, bad: 0 };
+  /** Ce qu'il a fallu couper parce que le PC ne suivait pas. */
+  let shed = { frames: false, ai: false };
+  let usesAi = false;
 
   function initialize() {
     canvas = document.createElement('canvas');
@@ -186,12 +168,14 @@ function createVideoRenderer(options) {
     if (!gl?.getExtension('EXT_color_buffer_float')) throw new Error('webgl');
     canvas.addEventListener('webglcontextlost', () => {
       detach();
-      canvas = null;
+      canvas = upscaler = interpolator = null;
       failures++;
     }, { once: true });
-    programs = { deband: compile(DEBAND), scale: compile(SCALE), finish: compile(FINISH) };
-    source = createTexture();
-    targets = [0, 1, 2].map(() => ({ texture: createTexture(), buffer: gl.createFramebuffer(), width: 0, height: 0 }));
+    gpu = createGpu(gl);
+    programs = { deband: gpu.compile(DEBAND), scale: gpu.compile(SCALE), finish: gpu.compile(FINISH) };
+    source = gpu.texture();
+    targets = [0, 1, 2].map(() => gpu.target());
+    player = createPlayer();
   }
 
   /** Place le canvas sur les pixels exacts de l'écran : un demi-pixel d'écart suffit à flouter. */
@@ -229,28 +213,16 @@ function createVideoRenderer(options) {
     return changed;
   }
 
-  function draw({ program, uniforms }, input, target, width, height, values) {
-    if (target && (target.width !== width || target.height !== height)) {
-      gl.bindTexture(gl.TEXTURE_2D, target.texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target.buffer);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.texture, 0);
-      Object.assign(target, { width, height });
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target?.buffer ?? null);
-    gl.viewport(0, 0, width, height);
-    gl.useProgram(program);
-    gl.bindTexture(gl.TEXTURE_2D, input);
-    for (const [name, value] of Object.entries(values)) {
-      if (Array.isArray(value)) gl.uniform2fv(uniforms[name], value);
-      else gl.uniform1f(uniforms[name], value);
-    }
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  /** L'IA ne sert d'office qu'à agrandir : réduire ensuite son image perd en fidélité. */
+  function wantsAi(mode, ratio) {
+    if (shed.ai || mode === 'off' || (mode === 'auto' && ratio > 0.95)) return false;
+    upscaler ??= createUpscaler(gpu, UPSCALE_MODEL);
+    return upscaler.isReady(); // La préparation prend un moment : d'ici là, rendu habituel.
   }
 
-  function render() {
+  /** Dessine l'image en cours dans `target`, ou dans le canvas s'il vaut null. */
+  function paint(target) {
     const { videoWidth, videoHeight } = video;
-    if (!videoWidth || video.readyState < 2 || !layout) return;
     const { width, height, ratioX, ratioY } = layout;
     // Envoyée directement à WebGL, la vidéo perd les noirs profonds que le navigateur lui donne
     // à l'écran : l'image paraît délavée. Un canvas 2D conserve exactement ses couleurs.
@@ -259,20 +231,35 @@ function createVideoRenderer(options) {
       Object.assign(reader.canvas, { width: videoWidth, height: videoHeight });
     }
     reader.drawImage(video, 0, 0);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, source);
     // Lève une SecurityError si la vidéo vient d'un autre site sans autorisation.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, reader.canvas);
-    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
 
-    const start = (size, pixels, ratio) => (size - pixels * ratio) / 2;
-    const { sharpness, vivid } = options();
-    draw(programs.deband, source, targets[0], videoWidth, videoHeight, {});
-    draw(programs.scale, targets[0].texture, targets[1], width, videoHeight,
-      { axis: [1, 0], ratio: ratioX, origin: start(videoWidth, width, ratioX) });
-    draw(programs.scale, targets[1].texture, targets[2], width, height,
-      { axis: [0, 1], ratio: ratioY, origin: start(videoHeight, height, ratioY) });
-    draw(programs.finish, targets[2].texture, null, width, height,
-      { sharpness, vivid, seed: Math.random() * 100 });
+    const { sharpness, vivid, ai } = options();
+    gpu.draw(programs.deband, { image: source }, targets[0], videoWidth, videoHeight);
+    let image = targets[0].textures[0];
+    usesAi = wantsAi(ai, Math.min(ratioX, ratioY));
+    const factor = usesAi ? 2 : 1;
+    if (usesAi) image = upscaler.upscale(image, videoWidth, videoHeight);
+    const axis = (x, size, pixels, ratio) =>
+      ({ axis: [x, 1 - x], ratio: ratio * factor, origin: (size - pixels * ratio) * factor / 2 });
+    gpu.draw(programs.scale, { image, ...axis(1, videoWidth, width, ratioX) }, targets[1], width, videoHeight * factor);
+    gpu.draw(programs.scale, { image: targets[1].textures[0], ...axis(0, videoHeight, height, ratioY) }, targets[2], width, height);
+    gpu.draw(programs.finish, { image: targets[2].textures[0], sharpness, vivid, seed: Math.random() * 100, flip: target ? 0 : 1 },
+      target, width, height);
+  }
+
+  /** `metadata` manque quand on redessine sans nouvelle image. */
+  function render(metadata) {
+    if (!video.videoWidth || video.readyState < 2 || !layout) return;
+    const { width, height } = layout;
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    if (wantsFrames()) player.add(metadata);
+    else {
+      player.reset();
+      paint(null);
+    }
 
     if (canvas.previousSibling !== video) video.after(canvas);
     if (canvas.style.cssText !== layout.applied) {
@@ -281,7 +268,143 @@ function createVideoRenderer(options) {
     }
   }
 
-  const report = (reason) => console.warn('[TikTok Rust] rendu vidéo arrêté :', reason);
+  /** Coupe le plus lourd d'abord. Faux s'il ne reste rien à couper. */
+  function lighten() {
+    const part = player.isRunning() ? 'frames' : usesAi ? 'ai' : null;
+    if (!part) return false;
+    shed[part] = true;
+    report(part === 'ai' ? 'IA trop lourde' : 'génération d’images trop lourde');
+    // Le temps que l'effet se voie, on repart d'une mesure neuve.
+    Object.assign(frames, { seen: 0, missed: 0, from: 0, bad: 0 });
+    return true;
+  }
+
+  function wantsFrames() {
+    if (shed.frames || !parseRate(options().frames)) return false;
+    interpolator ??= createInterpolator(gpu);
+    return interpolator.isReady();
+  }
+
+  /**
+   * Joue les images avec une image de retard, le temps de connaître la suivante, et dessine
+   * entre les deux celles qui manquent.
+   */
+  function createPlayer() {
+    const slots = Array.from({ length: 4 }, () => ({ color: gpu.target(1, { filter: gl.LINEAR, format: gl.RGBA8 }) }));
+    let queue = [];
+    let next = 0;
+    let clock = null; // Écart entre l'heure de la vidéo et celle de la page, en secondes.
+    let interval = 0;
+    let tick = 0;
+    let shown = '';
+    let pace = { from: 0, drawn: 0, turns: 0, slow: 0 };
+    let hertz = 0;
+    let rate = 0;
+
+    function reset() {
+      cancelAnimationFrame(tick);
+      queue = [];
+      clock = null;
+      tick = interval = rate = 0;
+      shown = '';
+      pace = { from: 0, drawn: 0, turns: 0, slow: 0 };
+    }
+
+    function add(metadata) {
+      const { width, height } = layout;
+      const last = queue.at(-1);
+      const time = metadata?.mediaTime ?? last?.time ?? video.currentTime;
+      const gap = last ? time - last.time : 0;
+      // Retour en arrière, boucle, longue pause ou fenêtre redimensionnée : on repart de zéro.
+      if (!metadata || gap <= 0 || gap > 0.2 || last.color.width !== width || last.color.height !== height) {
+        queue = [];
+        clock = null;
+        shown = '';
+      }
+      const slot = slots[next++ % slots.length];
+      slot.pyramid ??= interpolator.createPyramid();
+      slot.motion ??= interpolator.createMotion();
+      slot.time = time;
+      paint(slot.color);
+      interpolator.describe(slot.color.textures[0], width, height, slot.pyramid);
+      const previous = queue.at(-1);
+      if (previous) {
+        interpolator.measure(previous.pyramid, slot.pyramid, slot.motion);
+        interval = interval ? interval + (gap - interval) * 0.15 : gap;
+      }
+      queue.push(slot);
+      if (queue.length > 3) queue.shift();
+      if (metadata) {
+        const measured = time - metadata.expectedDisplayTime / 1000 * video.playbackRate;
+        // Les images arrivent par à-coups : on lisse, sauf après un vrai saut.
+        clock = clock === null || Math.abs(measured - clock) > 0.1 ? measured : clock + (measured - clock) * 0.1;
+      }
+      if (queue.length === 1) show(slot, slot, 0);
+      if (!tick) tick = requestAnimationFrame(play);
+    }
+
+    function show(from, to, t) {
+      const key = `${from.time} ${to.time} ${t.toFixed(3)}`;
+      if (key === shown) return;
+      shown = key;
+      pace.drawn++;
+      interpolator.draw(from.color.textures[0], to.color.textures[0], to.motion, t, null, layout.width, layout.height, true);
+    }
+
+    function play(now) {
+      tick = 0;
+      if (!video || !queue.length || !layout) return;
+      safely(() => {
+        const speed = video.playbackRate;
+        // Quelques millisecondes de marge : une image un peu tardive ne doit pas figer la lecture.
+        let time = clock === null ? Infinity : clock + now / 1000 * speed - interval - 0.006 * speed;
+        let { times, fps } = parseRate(options().frames) ?? { times: 1 };
+        // Moins d'images que la vidéo n'en a déjà : autant montrer les siennes.
+        if (fps && interval && fps <= speed / interval * 1.05) [times, fps] = [1, undefined];
+        if (fps) time = Math.floor(time * fps / speed + 0.01) * speed / fps;
+        let i = 1;
+        while (i < queue.length - 1 && queue[i].time <= time) i++;
+        const [from, to] = [queue[i - 1], queue[i]];
+        if (to) {
+          let t = Math.min(1, Math.max(0, (time - from.time) / (to.time - from.time)));
+          if (times) t = Math.floor(t * times + 0.02) / times;
+          show(from, to, t);
+        }
+        watch(now, times, fps);
+        const finished = video.paused && queue.at(-1).time <= time;
+        if (!finished) tick = requestAnimationFrame(play);
+      });
+    }
+
+    /** Compte les images vraiment dessinées ; coupe la génération si le compte n'y est pas. */
+    function watch(now, times, fps) {
+      pace.turns++;
+      if (!pace.from || video.paused || now - pace.from > 3000) {
+        Object.assign(pace, { from: now, drawn: 0, turns: 0 });
+        return;
+      }
+      const seconds = (now - pace.from) / 1000;
+      if (seconds < 1) return;
+      const screen = pace.turns / seconds;
+      hertz = Math.max(screen, hertz * 0.98);
+      rate = pace.drawn / seconds;
+      const source = video.playbackRate / (interval || 1);
+      const wanted = Math.min(hertz, fps ?? source * times);
+      pace.slow = rate < wanted * 0.7 && !document.hidden ? pace.slow + 1 : 0;
+      // Page au ralenti : la fréquence de l'écran n'a pas pu être mesurée, mais le retard est évident.
+      if (screen < 25) pace.slow++;
+      Object.assign(pace, { from: now, drawn: 0, turns: 0 });
+      if (pace.slow >= 4) {
+        shed.frames = true;
+        report('génération d’images trop lourde');
+        render();
+      }
+    }
+
+    return { add, reset, isRunning: () => queue.length > 0, stats: () => ({ rate, hertz, source: interval ? video.playbackRate / interval : 0 }) };
+  }
+
+  const report = (reason) => console.warn('[TikTok Rust] rendu vidéo :', reason);
 
   function safely(action) {
     try {
@@ -295,32 +418,40 @@ function createVideoRenderer(options) {
   }
 
   /** Un PC trop lent saute des images : mieux vaut alors le rendu normal, fluide. */
-  function keepsUp({ presentedFrames }) {
-    if (frames.last && !document.hidden) {
+  function keepsUp({ presentedFrames, mediaTime }) {
+    const now = performance.now();
+    const jump = (mediaTime - frames.time) / Math.max(1, video.playbackRate);
+    if (frames.last && !document.hidden && jump > 0 && jump < 2) {
       frames.seen++;
-      frames.missed += Math.max(0, presentedFrames - frames.last - 1);
+      // Quand toute la page rame, le navigateur ne compte aucune perte : on regarde aussi les sauts.
+      frames.missed += Math.max(0, presentedFrames - frames.last - 1, Math.round(jump / 0.07) - 1);
     }
-    frames.last = presentedFrames;
-    if (frames.seen < 150) return true;
-    frames.bad = frames.missed > 30 && video.playbackRate <= 1 ? frames.bad + 1 : 0;
-    Object.assign(frames, { seen: 0, missed: 0 });
+    Object.assign(frames, { last: presentedFrames, time: mediaTime });
+    frames.from ||= now;
+    if (now - frames.from < 3000) return true;
+    const lost = frames.missed / (frames.missed + frames.seen || 1);
+    frames.bad = lost > 0.17 && video.playbackRate <= 1 ? frames.bad + (lost > 0.5 ? 2 : 1) : 0;
+    Object.assign(frames, { seen: 0, missed: 0, from: now });
     return frames.bad < 3;
   }
 
   function onFrame(_, metadata) {
     if (!video) return;
     request = video.requestVideoFrameCallback(onFrame);
-    if (!keepsUp(metadata)) {
+    if (!keepsUp(metadata) && !lighten()) {
       report('images perdues');
       failures = 3;
       detach();
       return;
     }
-    safely(render);
+    safely(() => render(metadata));
   }
 
   const observer = new ResizeObserver(() => video && safely(() => place() && render()));
-  const clear = () => canvas?.remove();
+  function clear() {
+    canvas?.remove();
+    player?.reset();
+  }
 
   function detach() {
     if (!video) return;
@@ -328,6 +459,7 @@ function createVideoRenderer(options) {
     video.removeEventListener('emptied', clear);
     observer.disconnect();
     clear();
+    player?.reset();
     video = null;
     layout = null;
   }
@@ -336,7 +468,7 @@ function createVideoRenderer(options) {
     detach();
     if (!canvas) initialize();
     video = next;
-    frames = { seen: 0, missed: 0, last: 0, bad: 0 };
+    frames = { seen: 0, missed: 0, last: 0, time: 0, from: 0, bad: 0 };
     // Nouvelle source dans le même lecteur : ne pas laisser l'ancienne image dessus.
     video.addEventListener('emptied', clear);
     observer.observe(video);
@@ -386,6 +518,7 @@ function createVideoRenderer(options) {
     }
     if (!video) return;
     const key = JSON.stringify(look);
+    if (key !== applied) shed = { frames: false, ai: false };
     // Une vidéo en pause n'envoie plus d'images : si le canvas a été retiré, on le remet ici.
     if (place() || key !== applied || !canvas.isConnected) safely(render);
     applied = key;
@@ -397,7 +530,15 @@ function createVideoRenderer(options) {
     update,
     isActive: () => !!video && !!canvas?.isConnected,
     /** Redonne sa chance au rendu après un arrêt automatique. */
-    retry: () => (failures = 0),
+    retry: () => {
+      failures = 0;
+      shed = { frames: false, ai: false };
+    },
+    /** De quoi expliquer dans les paramètres ce qui se passe vraiment. */
+    status: () => video && {
+      from: [video.videoWidth, video.videoHeight], to: [layout.width, layout.height],
+      ai: usesAi, shed, running: player.isRunning(), ...player.stats(),
+    },
     sourceSize: () => {
       const { videoWidth = 0, videoHeight = 0 } = video ?? currentVideo() ?? {};
       return videoWidth ? `${videoWidth} × ${videoHeight}` : '';
