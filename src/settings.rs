@@ -39,6 +39,8 @@ pub struct Settings {
     /// Ne garde que la vidéo sur les fils.
     pub clean_mode: bool,
     pub hide_progress: bool,
+    /// Masque le panneau que TikTok laisse à côté des vidéos ouvertes depuis un profil.
+    pub hide_comments: bool,
     pub keep_speed: bool,
     /// Dernière vitesse choisie, en pourcentage.
     pub speed: u16,
@@ -90,6 +92,7 @@ impl Default for Settings {
             profile_cover: true,
             clean_mode: false,
             hide_progress: false,
+            hide_comments: false,
             keep_speed: false,
             speed: 100,
             zoom: 100,

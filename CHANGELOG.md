@@ -3,6 +3,10 @@
 Ce fichier alimente le pop-up affiché après une mise à jour (`src/news.rs`) et les notes de version sur GitHub.
 Une ligne par nouveauté, sous la forme `- **Titre** : explication`.
 
+## 1.7.1
+
+- **Vidéos en grand** : dans tes vidéos aimées, tes republications et sur les profils, un bouton masque ou affiche les commentaires à droite. La vidéo prend alors toute la place. Ctrl + E fait pareil, et ton choix est gardé.
+
 ## 1.7.0
 
 - **Thèmes** : 16 thèmes prêts, sombres ou clairs, et tes propres couleurs. À choisir dans Paramètres > Apparence, ou directement dans cette fenêtre.

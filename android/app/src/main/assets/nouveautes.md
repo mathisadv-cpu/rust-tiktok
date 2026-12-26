@@ -1,5 +1,2 @@
-- **Première version Android** : TikTok dans une app très légère, adaptée au téléphone. Tes likes, abonnements et messages sont ceux de ton compte.
-- **Barre du bas** : accueil, explorer, recherche, messages et profil. Le petit bouton en haut à gauche ouvre les réglages de l'app.
-- **Commentaires** : ils s'ouvrent dans un panneau, sans être renvoyé vers l'app officielle.
-- **Coupure réseau** : la page se recharge toute seule quand la connexion revient.
-- **Mise à jour dans l'app** : la nouvelle version est téléchargée puis vérifiée, et Android te demande de confirmer l'installation.
+- **Commentaires des vidéos de profil** : dans tes vidéos aimées, tes republications et sur les profils, un bouton ouvre et ferme les commentaires. Avant, ils sortaient de l’écran.
+- **Republications** : la vidéo tient de nouveau dans la largeur du téléphone.

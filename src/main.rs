@@ -45,6 +45,7 @@ const PAGE_SCRIPT: &str = concat!(
     include_str!("scripts/frames.js"),
     include_str!("scripts/video.js"),
     include_str!("scripts/motion.js"),
+    include_str!("scripts/panel.js"),
     include_str!("scripts/main.js"),
     "})();"
 );

@@ -39,6 +39,7 @@ function createSettingsPanel(post, getVideo, theme) {
     ['Lecture', [
       ['fastMotion', 'Navigation rapide', 'Un cran de molette change de vidéo, et les animations de TikTok sont raccourcies.'],
       ['cleanMode', 'Mode épuré', 'Masque le menu et la description pendant les vidéos.'],
+      ['hideComments', 'Masquer les commentaires des vidéos de profil', 'Pour voir en grand les vidéos aimées, republiées ou ouvertes depuis un profil. Un bouton sur la vidéo les remet.'],
       ['keepSpeed', 'Garder la vitesse de lecture', 'Celle que tu choisis dans le lecteur s’applique aussi aux vidéos suivantes.'],
       ['hideProgress', 'Masquer la barre de progression', 'Elle revient quand la souris passe en bas de la vidéo. Allège la carte graphique.'],
       ['breakReminder', 'Rappel de pause', '', { 0: 'Jamais', 30: '30 min', 60: '1 h', 120: '2 h' }],

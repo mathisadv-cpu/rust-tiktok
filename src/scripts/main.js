@@ -39,12 +39,7 @@
   }
 
   function toggleComments() {
-    // Le bouton de la vidéo visible, car le fil en garde plusieurs en mémoire.
-    const icon = [...document.querySelectorAll('[data-e2e="comment-icon"]')].find((e) => {
-      const r = e.getBoundingClientRect();
-      return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
-    });
-    if (icon) (icon.closest('button, [role="button"]') ?? icon).click();
+    if (!panel.toggle()) clickCommentIcon();
   }
 
   async function openConversation(name) {
@@ -58,7 +53,9 @@
     item?.click();
   }
 
-  const css = `
+  const panel = createCommentPanel(() => !!settings.get('hideComments'), (hidden) => settings.set('hideComments', hidden));
+
+  const css = `${panel.css}
     .ttr-stack { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483647;
       display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 24px)); pointer-events: none; }
     .ttr-banner { pointer-events: auto; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
@@ -201,6 +198,7 @@
         theme.apply(state.settings);
         settings.setState(state);
         localStorage.setItem(BEST_SOURCE_KEY, state.settings.bestSource ? '1' : '0');
+        panel.update(!!state.mini);
         renderer.update();
       },
       setBackdrop: theme.setPicture,
@@ -342,6 +340,7 @@
   setInterval(() => {
     updateCover();
     updateLayout();
+    panel.update(settings.isMini());
     updateSpeedLabel();
     renderer.update();
   }, 250);
