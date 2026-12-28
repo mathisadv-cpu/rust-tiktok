@@ -9,7 +9,7 @@ val signature = read(rootProject.file("local.properties")).getProperty("signatur
 
 // Pour essayer la mise à jour : -PupdateUrl=http://127.0.0.1:9444/latest -PappVersion=1.0.0
 val updateUrl = (findProperty("updateUrl") as String?) ?: "https://api.github.com/repos/mathisadv-cpu/tiktok-rust/releases/latest"
-val appVersion = (findProperty("appVersion") as String?) ?: "1.7.1"
+val appVersion = (findProperty("appVersion") as String?) ?: "1.8.0"
 
 android {
     namespace = "io.github.mathisadvcpu.tiktokrust"

@@ -180,6 +180,21 @@ function createInterpolator(gpu) {
   const linear = { filter: gl.LINEAR };
   const flows = [0, 1].map(() => Array.from({ length: LEVELS }, () => [gpu.target(1, linear), gpu.target(1, linear)]));
 
+  function search(from, to, way) {
+    let guess = null;
+    for (let i = LEVELS - 1; i >= 0; i--) {
+      const { width, height, textures } = from[i];
+      const [raw, clean] = flows[way][i];
+      gpu.draw(SEARCH, {
+        from: textures[0], to: to[i].textures[0], guess: guess ?? textures[0],
+        size: [width, height], first: guess ? 0 : 1, reach: guess ? 1 : 4,
+      }, raw, width, height);
+      gpu.draw(SMOOTH, { image: raw.textures[0] }, clean, width, height);
+      guess = clean.textures[0];
+    }
+    return guess;
+  }
+
   return {
     isReady: () => gpu.isReady([REDUCE, SEARCH, SMOOTH, PAIR, DRAW]),
     /** Luminances réduites d'une image, à garder tant qu'elle sert. */
@@ -197,21 +212,12 @@ function createInterpolator(gpu) {
       });
     },
 
+    /** Mouvement dans un seul sens : où retrouver dans `to` chaque point de `from`. */
+    follow: (from, to) => search(from, to, 0),
+
     measure(before, after, motion) {
-      const [forward, backward] = [[before, after], [after, before]].map(([from, to], way) => {
-        let guess = null;
-        for (let i = LEVELS - 1; i >= 0; i--) {
-          const { width, height, textures } = from[i];
-          const [raw, clean] = flows[way][i];
-          gpu.draw(SEARCH, {
-            from: textures[0], to: to[i].textures[0], guess: guess ?? textures[0],
-            size: [width, height], first: guess ? 0 : 1, reach: guess ? 1 : 4,
-          }, raw, width, height);
-          gpu.draw(SMOOTH, { image: raw.textures[0] }, clean, width, height);
-          guess = clean.textures[0];
-        }
-        return guess;
-      });
+      const forward = search(before, after, 0);
+      const backward = search(after, before, 1);
       const { width, height } = before[0];
       gpu.draw(PAIR, { forward, backward }, motion, width, height);
       gl.activeTexture(gl.TEXTURE0);

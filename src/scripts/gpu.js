@@ -32,6 +32,10 @@ function createGpu(gl) {
       const { name, type } = gl.getActiveUniform(shader.program, i);
       shader.uniforms[name] = { at: gl.getUniformLocation(shader.program, name), type };
     }
+    for (let i = 0; i < gl.getProgramParameter(shader.program, gl.ACTIVE_UNIFORM_BLOCKS); i++) {
+      gl.uniformBlockBinding(shader.program, i, i);
+      shader.uniforms[gl.getActiveUniformBlockName(shader.program, i)] = { block: i };
+    }
   }
 
   function texture(filter = gl.NEAREST) {
@@ -45,6 +49,11 @@ function createGpu(gl) {
   /** Une surface de dessin de `count` textures, dimensionnée au premier usage. */
   function target(count = 1, { filter, format = gl.RGBA16F } = {}) {
     return { textures: Array.from({ length: count }, () => texture(filter)), buffer: gl.createFramebuffer(), format, width: 0, height: 0 };
+  }
+
+  function release(target) {
+    target.textures.forEach((handle) => gl.deleteTexture(handle));
+    gl.deleteFramebuffer(target.buffer);
   }
 
   function resize(target, width, height) {
@@ -63,6 +72,14 @@ function createGpu(gl) {
     Object.assign(target, { width, height });
   }
 
+  /** Des constantes trop nombreuses pour de simples uniforms, à passer sous le nom de leur bloc. */
+  function block(values) {
+    const handle = gl.createBuffer();
+    gl.bindBuffer(gl.UNIFORM_BUFFER, handle);
+    gl.bufferData(gl.UNIFORM_BUFFER, values, gl.STATIC_DRAW);
+    return handle;
+  }
+
   /** Dessine sur toute la surface. `target` vaut null pour le canvas. */
   function draw(shader, values, target, width, height) {
     if (target) resize(target, width, height);
@@ -74,7 +91,8 @@ function createGpu(gl) {
     for (const [name, value] of Object.entries(values)) {
       const uniform = shader.uniforms[name];
       if (!uniform) continue; // Retiré par le compilateur, car inutilisé.
-      if (uniform.type === gl.SAMPLER_2D) {
+      if ('block' in uniform) gl.bindBufferBase(gl.UNIFORM_BUFFER, uniform.block, value);
+      else if (uniform.type === gl.SAMPLER_2D) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, value);
         gl.uniform1i(uniform.at, unit++);
@@ -84,5 +102,5 @@ function createGpu(gl) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  return { gl, compile, isReady, texture, target, draw };
+  return { gl, compile, isReady, texture, target, release, block, draw };
 }

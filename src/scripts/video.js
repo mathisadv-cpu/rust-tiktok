@@ -122,7 +122,8 @@ function createVideoRenderer(options) {
 
   // 4. Netteté adaptative (principe du CAS d'AMD) sur la luminance seule : les couleurs ne bougent pas.
   const FINISH = `${HEADER}
-    uniform float sharpness, vivid, seed, flip;
+    uniform sampler2D masses;
+    uniform float sharpness, relief, vivid, seed, flip;
     vec3 load(ivec2 p) {
       return clamp(texelFetch(image, clamp(p, ivec2(0), textureSize(image, 0) - 1), 0).rgb, 0., 1.);
     }
@@ -141,6 +142,15 @@ function createVideoRenderer(options) {
       float sharp = (e + (n + s + w + t) * amount) / (1. + 4. * amount);
       sharp = clamp(sharp, low - contrast * .15, high + contrast * .15);
       color += sharp - e;
+      if (relief > 0.) {
+        vec2 fit = texture(masses, (vec2(p) + .5) / vec2(textureSize(image, 0))).rg;
+        float detail = e - (fit.x * e + fit.y);
+        // Moins près du noir et du blanc : les noirs restent noirs et rien ne brûle.
+        float room = smoothstep(.01, .18, e) * smoothstep(1., .8, e);
+        detail *= relief * room / (1. + 6. * abs(detail));
+        // On multiplie au lieu d'ajouter : la teinte et la saturation ne bougent pas.
+        color *= 1. + detail / max(e, .05);
+      }
       float saturation = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
       color = mix(vec3(dot(color, LUMA)), color, 1. + vivid * (1. - clamp(saturation, 0., 1.)));
       // Le tramage évite de recréer des bandes en repassant sur 8 bits.
@@ -150,7 +160,9 @@ function createVideoRenderer(options) {
 
   const refused = new WeakSet();
   let player = null;
-  let canvas, gl, gpu, programs, source, targets, upscaler, interpolator;
+  const BENCH_KEY = 'ttr-card';
+  let canvas, gl, gpu, programs, source, targets, upscaler, interpolator, enhancer, contrast;
+  const content = createContentGuess();
   let reader = null;
   let video = null;
   let request = 0;
@@ -158,8 +170,12 @@ function createVideoRenderer(options) {
   let failures = 0;
   let frames = { seen: 0, missed: 0, last: 0, time: 0, from: 0, bad: 0 };
   /** Ce qu'il a fallu couper parce que le PC ne suivait pas. */
-  let shed = { frames: false, ai: false };
+  let shed = { frames: false, ai: false, clean: 0 };
   let usesAi = false;
+  let cleaning = null;
+  /** Temps de chaque niveau sur cette carte ; null avant le test. */
+  let bench = savedBench();
+  let benching = null;
 
   function initialize() {
     canvas = document.createElement('canvas');
@@ -168,18 +184,21 @@ function createVideoRenderer(options) {
     if (!gl?.getExtension('EXT_color_buffer_float')) throw new Error('webgl');
     canvas.addEventListener('webglcontextlost', () => {
       detach();
-      canvas = upscaler = interpolator = null;
+      canvas = upscaler = interpolator = enhancer = contrast = null;
       failures++;
     }, { once: true });
     gpu = createGpu(gl);
     programs = { deband: gpu.compile(DEBAND), scale: gpu.compile(SCALE), finish: gpu.compile(FINISH) };
     source = gpu.texture();
     targets = [0, 1, 2].map(() => gpu.target());
+    enhancer = createEnhancer(gpu, options().loadModel);
     player = createPlayer();
   }
 
   /** Place le canvas sur les pixels exacts de l'écran : un demi-pixel d'écart suffit à flouter. */
   function place() {
+    const view = options().view(video);
+    if (view) return placeView(view);
     const box = video.getBoundingClientRect();
     const { videoWidth, videoHeight, offsetWidth, offsetHeight } = video;
     if (!(box.width && box.height && offsetWidth && videoWidth)) return false;
@@ -208,9 +227,37 @@ function createVideoRenderer(options) {
         `width:${width / ratio / zoom}px;height:${height / ratio / zoom}px;` +
         `border-radius:${style.borderRadius};z-index:${style.zIndex};transform:none;`,
     };
+    return setLayout(next);
+  }
+
+  function setLayout(next) {
     const changed = !layout || Object.keys(next).some((key) => next[key] !== layout[key]);
     layout = next;
     return changed;
+  }
+
+  /** Vidéo tournée ou agrandie par view.js : on ne calcule que ce que son cadre laisse voir. */
+  function placeView({ angle, scale, ...box }) {
+    const { videoWidth, videoHeight } = video;
+    if (!(box.width && box.height && videoWidth)) return false;
+    const ratio = devicePixelRatio;
+    const lying = angle % 180 !== 0;
+    const [roomX, roomY] = lying ? [box.height, box.width] : [box.width, box.height];
+    const width = Math.round(Math.min(roomX, videoWidth * scale) * ratio);
+    const height = Math.round(Math.min(roomY, videoHeight * scale) * ratio);
+    // Le centre est placé pour que les bords, une fois tournés, tombent pile entre deux pixels.
+    const center = (start, length, pixels) => (Math.round((start + length / 2) * ratio - pixels / 2) + pixels / 2) / ratio;
+    const [shownX, shownY] = lying ? [height, width] : [width, height];
+    const frame = (video.offsetParent ?? document.documentElement).getBoundingClientRect();
+    return setLayout({
+      width, height,
+      ratioX: 1 / (scale * ratio), ratioY: 1 / (scale * ratio),
+      css: `position:absolute;margin:0;padding:0;border:0;max-width:none;max-height:none;pointer-events:none;` +
+        `left:${center(box.left, box.width, shownX) - frame.left - width / ratio / 2}px;` +
+        `top:${center(box.top, box.height, shownY) - frame.top - height / ratio / 2}px;` +
+        `width:${width / ratio}px;height:${height / ratio}px;` +
+        `border-radius:0;z-index:${getComputedStyle(video).zIndex};transform:${angle ? `rotate(${angle}deg)` : 'none'};`,
+    });
   }
 
   /** L'IA ne sert d'office qu'à agrandir : réduire ensuite son image perd en fidélité. */
@@ -220,8 +267,42 @@ function createVideoRenderer(options) {
     return upscaler.isReady(); // La préparation prend un moment : d'ici là, rendu habituel.
   }
 
+  /** Niveau de nettoyage voulu, moins ce qu'il a fallu alléger. */
+  function cleanLevel(choice) {
+    if (choice === 'auto') {
+      if (!bench) test();
+      // La génération d'images a besoin de la carte bien plus souvent : on lui laisse de la place.
+      choice = bench ? adviseLevel(bench, parseRate(options().frames) && !shed.frames ? CLEAN_BUDGET / 2 : CLEAN_BUDGET) : 'off';
+    }
+    return CLEAN_LEVELS[CLEAN_LEVELS.indexOf(choice) - shed.clean];
+  }
+
+  /** Le test se voit un peu : on garde son résultat une semaine. */
+  function savedBench() {
+    try {
+      const { times, at } = JSON.parse(localStorage.getItem(BENCH_KEY));
+      return Date.now() - at < 7 * 24 * 3600 * 1000 ? times : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function test() {
+    benching ??= enhancer.measure()
+      .then((times) => {
+        bench = times;
+        localStorage.setItem(BENCH_KEY, JSON.stringify({ times, at: Date.now() }));
+      })
+      .catch((error) => {
+        report(error);
+        bench ??= {};
+      })
+      .finally(() => (benching = null));
+    return benching;
+  }
+
   /** Dessine l'image en cours dans `target`, ou dans le canvas s'il vaut null. */
-  function paint(target) {
+  function paint(target, metadata) {
     const { videoWidth, videoHeight } = video;
     const { width, height, ratioX, ratioY } = layout;
     // Envoyée directement à WebGL, la vidéo perd les noirs profonds que le navigateur lui donne
@@ -236,8 +317,19 @@ function createVideoRenderer(options) {
     // Lève une SecurityError si la vidéo vient d'un autre site sans autorisation.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, reader.canvas);
 
-    const { sharpness, vivid, ai } = options();
-    gpu.draw(programs.deband, { image: source }, targets[0], videoWidth, videoHeight);
+    const { sharpness, vivid, ai, clean, contentType, multi, relief, hint } = options();
+    const level = cleanLevel(clean);
+    let received = source;
+    cleaning = null;
+    if (level) {
+      const type = contentType === 'auto' ? content.guess(video, reader.canvas, videoWidth, videoHeight, hint(video)) : contentType;
+      const cleaned = enhancer.clean(source, videoWidth, videoHeight, metadata?.mediaTime ?? null, { level, content: type, multi });
+      if (cleaned) {
+        received = cleaned;
+        cleaning = { level, type };
+      }
+    }
+    gpu.draw(programs.deband, { image: received }, targets[0], videoWidth, videoHeight);
     let image = targets[0].textures[0];
     usesAi = wantsAi(ai, Math.min(ratioX, ratioY));
     const factor = usesAi ? 2 : 1;
@@ -246,7 +338,11 @@ function createVideoRenderer(options) {
       ({ axis: [x, 1 - x], ratio: ratio * factor, origin: (size - pixels * ratio) * factor / 2 });
     gpu.draw(programs.scale, { image, ...axis(1, videoWidth, width, ratioX) }, targets[1], width, videoHeight * factor);
     gpu.draw(programs.scale, { image: targets[1].textures[0], ...axis(0, videoHeight, height, ratioY) }, targets[2], width, height);
-    gpu.draw(programs.finish, { image: targets[2].textures[0], sharpness, vivid, seed: Math.random() * 100, flip: target ? 0 : 1 },
+    contrast ??= createLocalContrast(gpu);
+    const embossed = relief > 0 && contrast.isReady();
+    // Sans relief, n'importe quelle texture convient : elle n'est pas lue.
+    const masses = embossed ? contrast.analyze(targets[2].textures[0], width, height) : source;
+    gpu.draw(programs.finish, { image: targets[2].textures[0], masses, relief: embossed ? relief : 0, sharpness, vivid, seed: Math.random() * 100, flip: target ? 0 : 1 },
       target, width, height);
   }
 
@@ -258,7 +354,7 @@ function createVideoRenderer(options) {
     if (wantsFrames()) player.add(metadata);
     else {
       player.reset();
-      paint(null);
+      paint(null, metadata);
     }
 
     if (canvas.previousSibling !== video) video.after(canvas);
@@ -270,10 +366,11 @@ function createVideoRenderer(options) {
 
   /** Coupe le plus lourd d'abord. Faux s'il ne reste rien à couper. */
   function lighten() {
-    const part = player.isRunning() ? 'frames' : usesAi ? 'ai' : null;
+    const part = player.isRunning() ? 'frames' : usesAi ? 'ai' : cleaning ? 'clean' : null;
     if (!part) return false;
-    shed[part] = true;
-    report(part === 'ai' ? 'IA trop lourde' : 'génération d’images trop lourde');
+    // Le nettoyage descend d'un niveau à la fois, avant de s'arrêter.
+    shed[part] = part === 'clean' ? shed.clean + 1 : true;
+    report({ frames: 'génération d’images trop lourde', ai: 'agrandissement trop lourd', clean: 'nettoyage trop lourd' }[part]);
     // Le temps que l'effet se voie, on repart d'une mesure neuve.
     Object.assign(frames, { seen: 0, missed: 0, from: 0, bad: 0 });
     return true;
@@ -325,7 +422,7 @@ function createVideoRenderer(options) {
       slot.pyramid ??= interpolator.createPyramid();
       slot.motion ??= interpolator.createMotion();
       slot.time = time;
-      paint(slot.color);
+      paint(slot.color, metadata);
       interpolator.describe(slot.color.textures[0], width, height, slot.pyramid);
       const previous = queue.at(-1);
       if (previous) {
@@ -451,6 +548,7 @@ function createVideoRenderer(options) {
   function clear() {
     canvas?.remove();
     player?.reset();
+    enhancer?.forget();
   }
 
   function detach() {
@@ -469,6 +567,7 @@ function createVideoRenderer(options) {
     if (!canvas) initialize();
     video = next;
     frames = { seen: 0, missed: 0, last: 0, time: 0, from: 0, bad: 0 };
+    enhancer.forget();
     // Nouvelle source dans le même lecteur : ne pas laisser l'ancienne image dessus.
     video.addEventListener('emptied', clear);
     observer.observe(video);
@@ -478,7 +577,9 @@ function createVideoRenderer(options) {
   }
 
   function visibleArea(element) {
-    const box = element.getBoundingClientRect();
+    const view = options().view(element);
+    // Une vidéo agrandie déborde de son cadre, qui la coupe.
+    const box = view ? new DOMRect(view.left, view.top, view.width, view.height) : element.getBoundingClientRect();
     return Math.max(0, Math.min(box.right, innerWidth) - Math.max(box.left, 0)) *
       Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
   }
@@ -518,7 +619,7 @@ function createVideoRenderer(options) {
     }
     if (!video) return;
     const key = JSON.stringify(look);
-    if (key !== applied) shed = { frames: false, ai: false };
+    if (key !== applied) shed = { frames: false, ai: false, clean: 0 };
     // Une vidéo en pause n'envoie plus d'images : si le canvas a été retiré, on le remet ici.
     if (place() || key !== applied || !canvas.isConnected) safely(render);
     applied = key;
@@ -532,12 +633,14 @@ function createVideoRenderer(options) {
     /** Redonne sa chance au rendu après un arrêt automatique. */
     retry: () => {
       failures = 0;
-      shed = { frames: false, ai: false };
+      shed = { frames: false, ai: false, clean: 0 };
     },
+    /** Chronomètre la carte graphique ; null si le rendu n'a pas encore démarré. */
+    test: () => (gpu ? test().then(() => ({ times: bench, advice: adviseLevel(bench) })) : null),
     /** De quoi expliquer dans les paramètres ce qui se passe vraiment. */
     status: () => video && {
       from: [video.videoWidth, video.videoHeight], to: [layout.width, layout.height],
-      ai: usesAi, shed, running: player.isRunning(), ...player.stats(),
+      ai: usesAi, cleaning, bench, shed, running: player.isRunning(), ...player.stats(),
     },
     sourceSize: () => {
       const { videoWidth = 0, videoHeight = 0 } = video ?? currentVideo() ?? {};

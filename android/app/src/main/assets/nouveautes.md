@@ -1,2 +1,1 @@
-- **Commentaires des vidéos de profil** : dans tes vidéos aimées, tes republications et sur les profils, un bouton ouvre et ferme les commentaires. Avant, ils sortaient de l’écran.
-- **Republications** : la vidéo tient de nouveau dans la largeur du téléphone.
+- **Numéro de version** : cette version aligne le téléphone sur Windows. Les nouveautés de la 1.8.0, comme le nettoyage par IA, sont réservées au PC.

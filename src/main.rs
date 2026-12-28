@@ -43,12 +43,27 @@ const PAGE_SCRIPT: &str = concat!(
     include_str!("scripts/model.js"),
     include_str!("scripts/upscale.js"),
     include_str!("scripts/frames.js"),
+    include_str!("scripts/clean.js"),
+    include_str!("scripts/content.js"),
+    include_str!("scripts/contrast.js"),
+    include_str!("scripts/enhance.js"),
     include_str!("scripts/video.js"),
     include_str!("scripts/motion.js"),
     include_str!("scripts/panel.js"),
+    include_str!("scripts/view.js"),
     include_str!("scripts/main.js"),
     "})();"
 );
+
+/// Réseaux du nettoyage par IA, produits par tools/train. Trop lourds pour chaque page : envoyés à la demande.
+const MODELS: [(&str, &str); 6] = [
+    ("real-fast", include_str!("models/real-fast.b64")),
+    ("real-quality", include_str!("models/real-quality.b64")),
+    ("real-ultra", include_str!("models/real-ultra.b64")),
+    ("anime-fast", include_str!("models/anime-fast.b64")),
+    ("anime-quality", include_str!("models/anime-quality.b64")),
+    ("anime-ultra", include_str!("models/anime-ultra.b64")),
+];
 
 const MIN_SIZE: LogicalSize<f64> = LogicalSize::new(420.0, 500.0);
 /// Taille intérieure de la mini-fenêtre.
@@ -69,7 +84,7 @@ enum PageMessage {
     Message(ChatMessage),
     /// La page vient de charger et attend les réglages.
     Ready,
-    Settings { settings: Settings },
+    Settings { settings: Box<Settings> },
     CheckUpdate,
     InstallUpdate,
     ClearCache,
@@ -80,6 +95,8 @@ enum PageMessage {
     /// Image de fond, réduite par la page puis encodée en base64.
     SetBackdrop { data: String },
     Unread { count: u32 },
+    /// La page a besoin d'un des réseaux de `MODELS`.
+    Model { name: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -488,7 +505,7 @@ fn run(
                         }
                         window.set_always_on_top(new.always_on_top || mini);
                         let zoomed = new.zoom != settings.zoom;
-                        settings = new;
+                        settings = *new;
                         if zoomed {
                             apply_zoom(&webview, &window, &settings, mini);
                         }
@@ -536,7 +553,6 @@ fn run(
                             Err(()) => update::Status::Error,
                         };
                         if let Ok(Some(new)) = result {
-                            call_page(&webview, "showUpdate", &new.version);
                             installer = Some(new);
                         }
                         refresh = true;
@@ -544,6 +560,11 @@ fn run(
                     AppEvent::Page(PageMessage::ClearCache) => {
                         if !webview.as_ref().is_some_and(|w| clear_cache(w, &proxy).is_ok()) {
                             call_page(&webview, "cacheCleared", &false);
+                        }
+                    }
+                    AppEvent::Page(PageMessage::Model { name }) => {
+                        if let Some((name, data)) = MODELS.iter().find(|(known, _)| *known == name) {
+                            call_page(&webview, "modelLoaded", &serde_json::json!({ "name": name, "data": data }));
                         }
                     }
                     AppEvent::CacheCleared(ok) => call_page(&webview, "cacheCleared", &ok),

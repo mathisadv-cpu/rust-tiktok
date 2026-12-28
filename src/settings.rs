@@ -41,6 +41,8 @@ pub struct Settings {
     pub hide_progress: bool,
     /// Masque le panneau que TikTok laisse à côté des vidéos ouvertes depuis un profil.
     pub hide_comments: bool,
+    /// La vidéo couvre tout le lecteur, quitte à être coupée.
+    pub fill_screen: bool,
     pub keep_speed: bool,
     /// Dernière vitesse choisie, en pourcentage.
     pub speed: u16,
@@ -57,6 +59,14 @@ pub struct Settings {
     /// En pourcentage, 0 pour aucune.
     pub sharpness: u16,
     pub vivid_colors: bool,
+    /// Nettoyage de la compression par IA : `off`, `auto`, `fast`, `quality` ou `ultra`.
+    pub ai_clean: String,
+    /// Réseau utilisé : `auto`, `anime` ou `real`.
+    pub ai_content: String,
+    /// Le nettoyage s’appuie aussi sur l’image précédente, contre les fourmillements.
+    pub ai_multi: bool,
+    /// En pourcentage, 0 pour aucun.
+    pub local_contrast: u16,
     /// Agrandissement par réseau de neurones : `off`, `auto` ou `always`.
     pub ai_upscale: String,
     /// Images générées : `off`, `x2` à `x8`, `f60` à `f240` ou `screen`. Lu par video.js.
@@ -93,6 +103,7 @@ impl Default for Settings {
             clean_mode: false,
             hide_progress: false,
             hide_comments: false,
+            fill_screen: false,
             keep_speed: false,
             speed: 100,
             zoom: 100,
@@ -103,6 +114,10 @@ impl Default for Settings {
             enhance: true,
             sharpness: 50,
             vivid_colors: false,
+            ai_clean: "auto".into(),
+            ai_content: "auto".into(),
+            ai_multi: true,
+            local_contrast: 65,
             ai_upscale: "off".into(),
             frame_gen: "off".into(),
             fast_motion: true,

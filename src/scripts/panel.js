@@ -102,5 +102,5 @@ function createCommentPanel(isHidden, setHidden) {
     if (target.closest(icon) || target.closest('button, [role="button"]')?.querySelector(icon)) toggle();
   }, true);
 
-  return { css, update, toggle };
+  return { css, update, toggle, isShown: () => !!button && !button.hidden };
 }

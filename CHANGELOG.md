@@ -3,6 +3,17 @@
 Ce fichier alimente le pop-up affiché après une mise à jour (`src/news.rs`) et les notes de version sur GitHub.
 Une ligne par nouveauté, sous la forme `- **Titre** : explication`.
 
+## 1.8.0
+
+- **Nettoyage par IA** : efface les défauts de compression de TikTok, comme les contours effilochés et les aplats sales. Activé d'office, au niveau que ta carte graphique tient. À régler dans Paramètres > Qualité vidéo.
+- **Une IA par type de vidéo** : une pour les animes, une pour les vidéos filmées. L'app choisit seule d'après la description et l'image, et tu peux imposer ton choix.
+- **Trois niveaux** : Rapide, Qualité et Ultra. Un bouton teste ta carte graphique et conseille le meilleur. Si le PC ne suit pas, l'app descend d'un niveau toute seule.
+- **Moins de fourmillements** : chaque image est comparée à la précédente pour calmer les zones qui ne bougent pas.
+- **Contraste local** : plus de relief, sans délaver les noirs ni forcer les couleurs. Réglable en trois forces, ou à couper.
+- **Tourner la vidéo** : un bouton la passe de portrait à paysage, un quart de tour à la fois, pour celles publiées couchées. Bouge la souris sur la vidéo pour le voir, ou fais Ctrl + O.
+- **Remplir l'écran** : la vidéo prend toute la place, même si ses bords sont coupés. Avec F11, il ne reste plus qu'elle. Bouton juste en dessous, ou Ctrl + L.
+- **Redémarrer maintenant** : quand une mise à jour est prête, une barre en haut de l'app propose de l'installer tout de suite ou plus tard.
+
 ## 1.7.1
 
 - **Vidéos en grand** : dans tes vidéos aimées, tes republications et sur les profils, un bouton masque ou affiche les commentaires à droite. La vidéo prend alors toute la place. Ctrl + E fait pareil, et ton choix est gardé.

@@ -5,7 +5,7 @@
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
   const find = (name, root = document) => root.querySelector(`[data-e2e="${name}"]`);
   const theme = createTheme();
-  const settings = createSettingsPanel(post, () => renderer.status(), theme);
+  const settings = createSettingsPanel(post, () => renderer.status(), theme, () => renderer.test());
   // Les noms de classe de TikTok changent d'une version à l'autre : on s'en passe, sauf pour
   // les étapes d'ouverture du tiroir, nommées par la bibliothèque d'animation.
   const OPEN_DRAWER = '[class*="drawer-enter"]';
@@ -14,7 +14,38 @@
   // Les premières vidéos arrivent avant les réglages : on garde ce choix-là dans la page.
   const BEST_SOURCE_KEY = 'ttr-best-source';
   forceBestSource(() => settings.get('bestSource') ?? localStorage.getItem(BEST_SOURCE_KEY) !== '0');
+  // Les réseaux pèsent lourd : la partie Rust n'envoie que ceux qui servent.
+  const models = new Map();
+  function loadModel(name) {
+    if (!models.has(name)) {
+      models.set(name, null);
+      post({ type: 'model', name });
+    }
+    return models.get(name);
+  }
+
+  const hints = new WeakMap();
+  /** Le nom et la description de la vidéo, avec ses hashtags. */
+  function describe(video) {
+    const known = hints.get(video);
+    if (known && performance.now() - known.at < 1000) return known.value;
+    const post = video.closest('article') ?? (video.closest('[data-e2e="browse-video"]') ? document : null);
+    const value = [...(post?.querySelectorAll('[data-e2e*="video-desc"], [data-e2e="browse-video-desc"], a[href*="/tag/"]') ?? [])]
+      .slice(0, 40).map(text).join(' ');
+    hints.set(video, { at: performance.now(), value });
+    return value;
+  }
+
+  const view = createVideoView(() => !!settings.get('fillScreen'), (fill) => settings.set('fillScreen', fill));
+
   const renderer = createVideoRenderer(() => ({
+    view: view.get,
+    loadModel,
+    hint: describe,
+    clean: settings.get('aiClean') ?? 'off',
+    contentType: settings.get('aiContent') ?? 'auto',
+    multi: !!settings.get('aiMulti'),
+    relief: (settings.get('localContrast') ?? 0) / 100,
     enabled: !!settings.get('enhance'),
     sharpness: (settings.get('sharpness') ?? 0) * 0.0024,
     vivid: settings.get('vividColors') ? 0.3 : 0,
@@ -55,7 +86,7 @@
 
   const panel = createCommentPanel(() => !!settings.get('hideComments'), (hidden) => settings.set('hideComments', hidden));
 
-  const css = `${panel.css}
+  const css = `${panel.css}${view.css}
     .ttr-stack { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483647;
       display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 24px)); pointer-events: none; }
     .ttr-banner { pointer-events: auto; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
@@ -87,6 +118,12 @@
     html.ttr-clean:not(.ttr-drawer) [data-ttr="nav"] { transform: translateX(-110%) !important; }
     html.ttr-clean :is([data-e2e="anchoring-description-layer"], [data-e2e="anchoring-scroll-controls"]) {
       opacity: 0 !important; pointer-events: none !important; }
+    html.ttr-immersive [data-e2e="anchoring-player-column"] #column-list-container { margin: -16px !important;
+      width: calc(100% + 32px) !important; height: calc(100% + 32px) !important; max-width: none !important; max-height: none !important; border-radius: 0 !important; }
+    html.ttr-immersive #main-content-video_detail [data-e2e="feed-video"] { position: absolute !important; inset: 0 !important;
+      width: 100% !important; height: 100% !important; z-index: 1; }
+    html.ttr-immersive #main-content-video_detail [data-e2e="feed-video"] * { border-radius: 0 !important; }
+    html.ttr-immersive [data-e2e="recommend-list-item-container"] section[data-e2e="feed-video"] ~ * { opacity: 0 !important; pointer-events: none !important; }
     html.ttr-fast :is([class*="comment-sidebar-transition"], [class*="drawer-enter"], [class*="drawer-exit"], [data-ttr="nav"], [data-ttr="nav"] *,
       [data-e2e="recommend-list-item-container"]) { transition-duration: .14s !important; }
     @media (prefers-reduced-motion: reduce) { .ttr-banner { transition: none; } }
@@ -106,13 +143,6 @@
     // Inutile d'annoncer un message de la conversation déjà sous les yeux.
     if (message.name && text(find('dm-new-chat-nickname')) === message.name) return;
     showBanner(message, () => openConversation(message.name));
-  }
-
-  function showUpdate(version) {
-    const preview = settings.get('autoUpdate')
-      ? 'Elle s’installera à la fermeture. Clique pour redémarrer maintenant.'
-      : 'Clique pour redémarrer et l’installer.';
-    showBanner({ name: `Version ${version} prête`, preview }, () => post({ type: 'install-update' }));
   }
 
   function toggleEnhance() {
@@ -191,7 +221,6 @@
   Object.defineProperty(window, '__ttr', {
     value: Object.freeze({
       showMessage,
-      showUpdate,
       openConversation,
       setMinimized,
       setState(state) {
@@ -203,6 +232,7 @@
       },
       setBackdrop: theme.setPicture,
       cacheCleared: settings.cacheCleared,
+      modelLoaded: ({ name, data }) => models.set(name, data),
     }),
   });
   addStyles();
@@ -223,6 +253,8 @@
     else if (ctrl && key === 'd') action = () => post({ type: 'mini' });
     else if (ctrl && key === 'm') action = toggleChat;
     else if (ctrl && key === 'e') action = toggleComments;
+    else if (ctrl && key === 'o') action = view.turn;
+    else if (ctrl && key === 'l') action = view.toggleFill;
     if (!action) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -264,7 +296,7 @@
 
   /** Le menu est l'ancêtre fixe de son bouton Messages. */
   function findNav() {
-    const button = find('nav-messages');
+    const button = find('nav-messages') ?? find('nav-foryou') ?? find('nav-explore');
     if (nav?.isConnected && nav.contains(button)) return nav;
     nav = button;
     while (nav && getComputedStyle(nav).position !== 'fixed') nav = nav.parentElement;
@@ -290,13 +322,32 @@
     fastScroll.equip();
     const root = document.documentElement.classList;
     root.toggle('ttr-fast', !!settings.get('fastMotion'));
-    const clean = !!(settings.get('cleanMode') || settings.isMini()) && !!find('anchoring-player-column');
+    const feed = !!find('anchoring-player-column');
+    // Remplir l'écran en plein écran : il ne doit vraiment rester que la vidéo.
+    const immersive = !!settings.get('fillScreen') && settings.isFullscreen() &&
+      (feed || !!document.querySelector('#main-content-video_detail [data-e2e="feed-video"]'));
+    const clean = immersive || (!!(settings.get('cleanMode') || settings.isMini()) && feed);
+    root.toggle('ttr-immersive', immersive);
     root.toggle('ttr-clean', clean);
     // Le tiroir des messages est dans le menu : on montre celui-ci le temps de l'ouvrir.
     root.toggle('ttr-drawer', clean && !root.contains('ttr-peek') &&
       !!document.querySelector(OPEN_DRAWER));
     root.toggle('ttr-no-progress', !!settings.get('hideProgress'));
   }
+
+  function updateView() {
+    // Sous le bouton des commentaires, et sous le « ... » que le lecteur plein cadre met au-dessus.
+    view.update(settings.isMini(), panel.isShown() ? (find('browse-close') ? 110 : 52) : 0);
+  }
+
+  view.onChange(() => {
+    updateLayout();
+    updateView();
+    renderer.update();
+  });
+  // Sans attendre le prochain passage : la vidéo suivante arrive déjà bien cadrée.
+  for (const type of ['loadedmetadata', 'playing', 'emptied']) document.addEventListener(type, updateView, true);
+  addEventListener('resize', () => requestAnimationFrame(updateView));
 
   const keptSpeed = () => (settings.get('keepSpeed') ? settings.get('speed') / 100 : 0);
 
@@ -341,6 +392,7 @@
     updateCover();
     updateLayout();
     panel.update(settings.isMini());
+    updateView();
     updateSpeedLabel();
     renderer.update();
   }, 250);

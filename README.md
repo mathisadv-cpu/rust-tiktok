@@ -23,6 +23,9 @@ L'app affiche le site complet de TikTok, adapté au téléphone : vidéo plein �
 - Meilleure version de chaque vidéo choisie d'office (1080p quand elle existe)
 - Rendu haute précision par la carte graphique : netteté adaptative, dégradés sans bandes, couleurs inchangées
 - 16 thèmes clairs ou sombres, couleurs au choix, police, et fond personnalisé : dégradé, lumière de la vidéo ou image
+- Vidéo tournée d'un quart de tour (Ctrl + O) ou agrandie pour remplir l'écran (Ctrl + L)
+- Nettoyage par IA des défauts de compression, en trois niveaux, avec un réseau pour l'anime et un pour les vidéos filmées ([entraînement](tools/train/README.md))
+- Contraste local réglable et moins de fourmillements dans les zones calmes
 - Agrandissement par IA des vidéos en basse qualité, au choix
 - Génération d'images, de x2 à x8 ou jusqu'à la fréquence de l'écran, au choix
 - Navigation rapide : un cran de molette change de vidéo, animations raccourcies
@@ -39,6 +42,8 @@ L'app affiche le site complet de TikTok, adapté au téléphone : vidéo plein �
 | Ctrl + , | Paramètres (aussi avec la roue dentée en bas à gauche) |
 | Ctrl + M | Messages |
 | Ctrl + E | Commentaires |
+| Ctrl + O | Tourner la vidéo |
+| Ctrl + L | Remplir l'écran |
 | Ctrl + H | Mode épuré |
 | Ctrl + D | Mini-fenêtre |
 | Ctrl + J | Comparer le rendu amélioré et le rendu normal |

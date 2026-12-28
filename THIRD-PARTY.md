@@ -1,5 +1,16 @@
 # Composants tiers
 
+## Vidéos d'entraînement
+
+Les réseaux du nettoyage par IA (`src/models/`) ont été entraînés pour ce projet sur des extraits de :
+
+- « Tears of Steel », (CC) Blender Foundation, https://mango.blender.org, CC BY 3.0 ;
+- « Morevna », épisodes 3 et 4, https://morevnaproject.org, CC BY-SA 4.0 ;
+- « Pepper&Carrot », épisode 6 animé, d'après David Revoy, https://www.peppercarrot.com, CC BY-SA 4.0 ;
+- des vidéos de test de https://media.xiph.org/video/derf/, dont celles de SVT.
+
+Aucune image de ces vidéos n'est distribuée avec l'app.
+
 ## Anime4K
 
 Le réseau de l'agrandissement par IA (`src/scripts/model.js`) est « Anime4K Upscale CNN x2 VL »,

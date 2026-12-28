@@ -1,5 +1,5 @@
 // Panneau de paramètres. Vit dans un shadow DOM : ni le style ni le code de TikTok ne l'atteignent.
-function createSettingsPanel(post, getVideo, theme) {
+function createSettingsPanel(post, getVideo, theme, testCard) {
   const GROUPS = [
     ['Mises à jour', [
       ['autoUpdate', 'Mise à jour automatique', 'Téléchargée en arrière-plan, installée quand tu fermes l’app.'],
@@ -30,6 +30,12 @@ function createSettingsPanel(post, getVideo, theme) {
       ['enhance', 'Rendu haute précision', 'Image plus nette et dégradés sans bandes. Utilise la carte graphique, et s’arrête seul si le PC ne suit pas.'],
       ['sharpness', 'Netteté', '', { 0: 'Aucune', 25: 'Légère', 50: 'Normale', 80: 'Forte' }],
       ['vividColors', 'Couleurs plus vives', 'Sinon, les couleurs sont celles de la vidéo d’origine.'],
+      ['localContrast', 'Contraste local', 'Donne du relief sans délaver les noirs ni forcer les couleurs.', { 0: 'Aucun', 35: 'Léger', 65: 'Moyen', 100: 'Fort' }],
+      ['aiClean', 'Nettoyage par IA', '', { off: 'Désactivé', auto: 'Automatique', fast: 'Rapide', quality: 'Qualité', ultra: 'Ultra' }],
+      ['aiContent', 'Type de vidéo', 'Anime et vidéos filmées ont chacun leur IA. En automatique, l’app se fie à la description et à l’image.',
+        { auto: 'Automatique', anime: 'Anime', real: 'Filmée' }],
+      ['aiMulti', 'S’aider de l’image précédente', 'Compare chaque image à la précédente pour calmer les fourmillements dans les zones calmes.'],
+      ['cardTest'],
       ['aiUpscale', 'Agrandissement par IA', '', { off: 'Désactivé', auto: 'Quand c’est utile', always: 'Toujours' }],
       ['frameGen', 'Génération d’images', '', { off: 'Désactivée',
         'Multiplier': { x2: 'x2', x4: 'x4', x6: 'x6', x8: 'x8' },
@@ -40,6 +46,7 @@ function createSettingsPanel(post, getVideo, theme) {
       ['fastMotion', 'Navigation rapide', 'Un cran de molette change de vidéo, et les animations de TikTok sont raccourcies.'],
       ['cleanMode', 'Mode épuré', 'Masque le menu et la description pendant les vidéos.'],
       ['hideComments', 'Masquer les commentaires des vidéos de profil', 'Pour voir en grand les vidéos aimées, republiées ou ouvertes depuis un profil. Un bouton sur la vidéo les remet.'],
+      ['fillScreen', 'Remplir l’écran', 'La vidéo prend toute la place, même si ses bords sont coupés. En plein écran (F11), le menu et la description se masquent aussi.'],
       ['keepSpeed', 'Garder la vitesse de lecture', 'Celle que tu choisis dans le lecteur s’applique aussi aux vidéos suivantes.'],
       ['hideProgress', 'Masquer la barre de progression', 'Elle revient quand la souris passe en bas de la vidéo. Allège la carte graphique.'],
       ['breakReminder', 'Rappel de pause', '', { 0: 'Jamais', 30: '30 min', 60: '1 h', 120: '2 h' }],
@@ -58,8 +65,16 @@ function createSettingsPanel(post, getVideo, theme) {
     ]],
   ];
   const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['Ctrl + H', 'Mode épuré'],
-    ['Ctrl + D', 'Mini-fenêtre'], ['Ctrl + J', 'Comparer le rendu'], ['F11', 'Plein écran']];
+    ['Ctrl + O', 'Tourner la vidéo'], ['Ctrl + L', 'Remplir l’écran'], ['Ctrl + D', 'Mini-fenêtre'], ['Ctrl + J', 'Comparer le rendu'], ['F11', 'Plein écran']];
 
+  const CLEAN_HINTS = {
+    off: 'Une IA efface les défauts de compression de TikTok : petits carrés, contours baveux, aplats sales.',
+    auto: 'Efface les défauts de compression, au niveau que ta carte graphique tient sans ralentir.',
+    fast: 'Efface les défauts les plus visibles. Pour les petites cartes graphiques.',
+    quality: 'Bon équilibre entre l’image et l’effort demandé à la carte graphique.',
+    ultra: 'Le meilleur résultat. Demande une bonne carte graphique ; descend d’un niveau si elle ne suit pas.',
+  };
+  const LEVEL_NAMES = { off: 'Désactivé', fast: 'Rapide', quality: 'Qualité', ultra: 'Ultra' };
   const AI_HINTS = {
     off: 'Un réseau de neurones redessine les détails des vidéos en basse qualité.',
     auto: 'S’active si la vidéo est plus petite que sa taille à l’écran. En 1080p, ça n’arrive guère qu’en 4K.',
@@ -75,12 +90,14 @@ function createSettingsPanel(post, getVideo, theme) {
 
   /** `video` vient du rendu vidéo ; il manque quand rien ne joue. */
   function describeVideo(video) {
-    if (!state.settings.enhance) return 'Active le rendu haute précision pour utiliser ces deux réglages.';
+    if (!state.settings.enhance) return 'Active le rendu haute précision pour utiliser l’IA, le contraste local et la génération d’images.';
     if (!video) return 'Aucune vidéo en cours.';
     const parts = [`${video.from.join(' × ')} affichée en ${video.to.join(' × ')}`];
-    if (video.ai) parts.push('IA active');
-    else if (video.shed.ai) parts.push('IA coupée, le PC ne suit pas');
-    else if (state.settings.aiUpscale === 'auto') parts.push('IA inutile ici');
+    if (video.cleaning) parts.push(`nettoyage ${LEVEL_NAMES[video.cleaning.level]}, ${video.cleaning.type === 'anime' ? 'anime' : 'vidéo filmée'}`);
+    if (video.shed.clean) parts.push('nettoyage allégé, le PC ne suit pas');
+    if (video.ai) parts.push('agrandissement actif');
+    else if (video.shed.ai) parts.push('agrandissement coupé, le PC ne suit pas');
+    else if (state.settings.aiUpscale === 'auto') parts.push('agrandissement inutile ici');
     if (video.shed.frames) parts.push('génération coupée, le PC ne suit pas');
     else if (video.running && video.rate) {
       parts.push(`${Math.round(video.source)} → ${Math.round(video.rate)} images/s (écran : ${Math.round(video.hertz)} Hz)`);
@@ -100,6 +117,12 @@ function createSettingsPanel(post, getVideo, theme) {
     .restore svg { width: 24px; height: 24px; }
     .gear.dot::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px;
       border-radius: 50%; background: var(--accent); }
+    .update { position: fixed; top: 14px; left: 50%; translate: -50%; z-index: 2147483646; display: flex; align-items: center; gap: 10px;
+      max-width: calc(100vw - 24px); padding: 8px 8px 8px 18px; border-radius: 14px; background: var(--bg); color: var(--text);
+      font-size: 14px; line-height: 1.3; box-shadow: 0 10px 36px rgba(0,0,0,.55), 0 0 0 1px var(--control); }
+    .update[hidden] { display: none; }
+    .update b { font-weight: 600; margin-right: 6px; }
+    .update .action { flex: none; }
     svg { display: block; width: 20px; height: 20px; }
     dialog { width: min(540px, calc(100vw - 32px)); max-height: min(760px, calc(100vh - 32px)); padding: 0; border: 0;
       border-radius: 14px; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.4; overflow: hidden;
@@ -163,6 +186,10 @@ function createSettingsPanel(post, getVideo, theme) {
   let state = null;
   let host, dialog, gear, restore, updateText, updateButton, cacheText, cacheButton;
   let statusText, news, newsTitle, newsBody;
+  let updateBar, updateBarText;
+  // Une nouvelle recherche, même ratée, ne doit pas faire disparaître une version déjà prête.
+  let readyVersion = '';
+  let postponed = '';
   let newsShown = false;
   const controls = {};
   const lines = {};
@@ -266,6 +293,22 @@ function createSettingsPanel(post, getVideo, theme) {
       lines.picture = line;
       return line;
     }
+    if (key === 'cardTest') {
+      const button = element('button', { type: 'button', className: 'action', textContent: 'Tester' });
+      const [line, text] = row('div', 'Tester ma carte graphique', 'Mesure le temps de chaque niveau et conseille le meilleur. Lance d’abord une vidéo.', button);
+      text.setAttribute('role', 'status');
+      button.onclick = async () => {
+        button.disabled = true;
+        text.textContent = 'Test en cours…';
+        const result = await testCard();
+        const times = Object.entries(result?.times ?? {}).map(([level, ms]) => `${LEVEL_NAMES[level]} : ${ms.toFixed(1).replace('.', ',')} ms`);
+        text.textContent = times.length
+          ? `${times.join(' · ')} par image. ${result.advice === 'off' ? 'Mieux vaut laisser le nettoyage désactivé.' : `Niveau conseillé : ${LEVEL_NAMES[result.advice]}.`}`
+          : 'Test impossible. Lance une vidéo, puis réessaie.';
+        button.disabled = false;
+      };
+      return line;
+    }
     if (key === 'videoStatus') {
       const [line, text] = row('div', 'Vidéo en cours', '', '');
       statusText = text;
@@ -292,7 +335,7 @@ function createSettingsPanel(post, getVideo, theme) {
       control.onchange = () => change(key, control.checked);
     }
     controls[key] = control;
-    const dynamic = key === 'aiUpscale' || key === 'frameGen';
+    const dynamic = ['aiClean', 'aiUpscale', 'frameGen'].includes(key);
     const [line, text] = row('label', title, dynamic ? '' : hint || undefined, control);
     if (dynamic) hints[key] = text;
     lines[key] = line;
@@ -380,7 +423,18 @@ function createSettingsPanel(post, getVideo, theme) {
     news.setAttribute('aria-label', 'Nouveautés de TikTok Rust');
     // Fermée par le bouton ou avec Échap : dans les deux cas, on ne la remontre pas.
     news.onclose = () => state.news.unseen && post({ type: 'news-seen' });
-    shadow.append(gear, restore, dialog, news);
+
+    // Reste affichée jusqu'au choix : une pastille ou une bannière passagère se ratent facilement.
+    const later = element('button', { type: 'button', className: 'action', textContent: 'Plus tard' });
+    later.onclick = () => {
+      postponed = readyVersion;
+      render();
+    };
+    const restart = element('button', { type: 'button', className: 'action primary', textContent: 'Redémarrer maintenant' });
+    restart.onclick = () => post({ type: 'install-update' });
+    updateBar = element('div', { className: 'update', hidden: true }, updateBarText = element('b'), restart, later);
+    updateBar.setAttribute('role', 'status');
+    shadow.append(gear, restore, updateBar, dialog, news);
     return root;
   }
 
@@ -394,8 +448,10 @@ function createSettingsPanel(post, getVideo, theme) {
       if (control.type === 'checkbox') control.checked = state.settings[key];
       else control.value = state.settings[key];
     }
-    for (const key of ['sharpness', 'vividColors', 'aiUpscale', 'frameGen']) controls[key].disabled = !state.settings.enhance;
-    const { aiUpscale, frameGen } = state.settings;
+    for (const key of ['sharpness', 'vividColors', 'localContrast', 'aiClean', 'aiContent', 'aiMulti', 'aiUpscale', 'frameGen']) controls[key].disabled = !state.settings.enhance;
+    const { aiUpscale, aiClean, frameGen } = state.settings;
+    for (const key of ['aiContent', 'aiMulti']) controls[key].disabled ||= aiClean === 'off';
+    hints.aiClean.textContent = CLEAN_HINTS[aiClean] ?? '';
     hints.aiUpscale.textContent = AI_HINTS[aiUpscale] ?? '';
     hints.frameGen.textContent = FRAME_HINTS[
       { off: 'off', x2: 'low', f60: 'low', x4: 'middle', f90: 'middle', f120: 'middle' }[frameGen] ?? 'high'];
@@ -416,6 +472,9 @@ function createSettingsPanel(post, getVideo, theme) {
     gear.hidden = fullscreen || state.mini;
     gear.classList.toggle('quiet', state.settings.cleanMode);
     restore.hidden = fullscreen || !state.mini;
+    if (update === 'ready') readyVersion = version;
+    updateBar.hidden = readyVersion === postponed || fullscreen || state.mini;
+    updateBarText.textContent = `Version ${readyVersion} prête`;
     if (state.news.unseen && !newsShown) {
       newsShown = true;
       showNews();
@@ -456,6 +515,7 @@ function createSettingsPanel(post, getVideo, theme) {
     get: (key) => state?.settings[key],
     set: (key, value) => state && change(key, value),
     isMini: () => !!state?.mini,
+    isFullscreen: () => !!state?.fullscreen || !!document.fullscreenElement,
     setState(next) {
       state = next;
       render();
