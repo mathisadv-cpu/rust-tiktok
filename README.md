@@ -8,7 +8,7 @@ Projet personnel, sans lien avec TikTok ni ByteDance.
 
 ## Installer
 
-Télécharge `RustTikTok-Setup-x.y.z.exe` dans la [dernière version](https://github.com/mathisadv-cpu/tiktok-rust/releases/latest) et lance-le. Pas besoin de droits administrateur.
+Télécharge `RustTikTok-Setup-x.y.z.exe` dans la [dernière version](https://github.com/mathisadv-cpu/rust-tiktok/releases/latest) et lance-le. Pas besoin de droits administrateur.
 
 Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installateur n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 

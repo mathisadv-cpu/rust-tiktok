@@ -20,7 +20,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Remplaçable à la compilation, uniquement pour les tests.
 const LATEST_RELEASE: &str = match option_env!("TTR_UPDATE_URL") {
     Some(url) => url,
-    None => "https://api.github.com/repos/mathisadv-cpu/tiktok-rust/releases/latest",
+    None => "https://api.github.com/repos/mathisadv-cpu/rust-tiktok/releases/latest",
 };
 const MAX_SIZE: u64 = 100 * 1024 * 1024;
 
