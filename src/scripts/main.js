@@ -88,7 +88,7 @@
       lastCapture = { copied, size: `${canvas.width} × ${canvas.height}` };
       post({ type: 'save-picture', name: `${author ? `@${author} ` : ''}${date}`, data: await toBase64(blob) });
     } catch (error) {
-      console.warn('[TikTok Rust] capture :', error);
+      console.warn('[Rust TikTok] capture :', error);
       showBanner({ name: 'Capture impossible', preview: 'TikTok protège cette vidéo.' }, null, 4000);
     } finally {
       capturing = false;
@@ -258,7 +258,7 @@
     }
     const body = document.createElement('div');
     const title = document.createElement('b');
-    title.textContent = name || 'TikTok Rust';
+    title.textContent = name || 'Rust TikTok';
     const line = document.createElement('span');
     line.textContent = preview;
     body.append(title, line);

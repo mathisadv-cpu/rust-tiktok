@@ -5,7 +5,9 @@
   #define ExeDir "..\target\release"
 #endif
 #ifndef AppGuid
-  #define AppName "TikTok Rust"
+  #define AppName "Rust TikTok"
+  ; Nom jusqu'à la 1.9.0. Les identifiants ci-dessous le gardent : les changer ferait une seconde app.
+  #define OldName "TikTok Rust"
   #define AppGuid "7D3B9A52-61C4-4E0B-9C27-5F1E8A64D0B3"
   #define Mutex "TikTokRustSingleInstance"
   #define RunValue "TikTokRust"
@@ -27,7 +29,7 @@ AppMutex={#Mutex}
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 OutputDir=..\dist
-OutputBaseFilename=TikTokRust-Setup-{#AppVersion}
+OutputBaseFilename=RustTikTok-Setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -45,6 +47,9 @@ Source: "..\assets\icon.png"; DestDir: "{app}"; Flags: ignoreversion
 ; Ancien nom de l'exécutable (versions 1.2 et antérieures)
 [InstallDelete]
 Type: files; Name: "{app}\tiktok.exe"
+; Raccourcis à l'ancien nom
+Type: files; Name: "{autoprograms}\{#OldName}.lnk"
+Type: files; Name: "{autodesktop}\{#OldName}.lnk"
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#Aumid}"

@@ -299,7 +299,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     if (key === 'update') {
       updateButton = element('button', { type: 'button', className: 'action' });
       updateButton.onclick = () => post({ type: state.update.state === 'ready' ? 'install-update' : 'check-update' });
-      const [line, text] = row('div', `TikTok Rust ${state.version}`, '', updateButton);
+      const [line, text] = row('div', `Rust TikTok ${state.version}`, '', updateButton);
       updateText = text;
       updateText.setAttribute('role', 'status');
       return line;
@@ -482,7 +482,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
         element('h3', { textContent: 'Raccourcis' }),
         element('div', { className: 'keys' },
           ...SHORTCUTS.map(([key, name]) => element('div', {}, name, element('kbd', { textContent: key }))))));
-    dialog.setAttribute('aria-label', 'Paramètres de TikTok Rust');
+    dialog.setAttribute('aria-label', 'Paramètres de Rust TikTok');
     dialog.onmousedown = (e) => {
       if (e.target === dialog) dialog.close();
     };
@@ -492,7 +492,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     done.onclick = () => news.close();
     const gallery = element('section', {}, element('h3', { textContent: 'Choisis ton thème' }), buildGallery(), element('h3', { textContent: 'Les nouveautés' }));
     news = element('dialog', { className: 'news' }, element('header', {}, newsTitle = element('h2')), element('main', {}, gallery, newsBody), element('footer', {}, done));
-    news.setAttribute('aria-label', 'Nouveautés de TikTok Rust');
+    news.setAttribute('aria-label', 'Nouveautés de Rust TikTok');
     // Fermée par le bouton ou avec Échap : dans les deux cas, on ne la remontre pas.
     news.onclose = () => state.news.unseen && post({ type: 'news-seen' });
 

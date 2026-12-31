@@ -160,7 +160,14 @@ pub fn captures_dir(data_dir: &Path) -> Option<PathBuf> {
         let path = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?;
         let folder = path.to_string().ok();
         CoTaskMemFree(Some(path.0.cast()));
-        Some(PathBuf::from(folder?).join(crate::APP_NAME))
+        let pictures = PathBuf::from(folder?);
+        let directory = pictures.join(crate::APP_NAME);
+        // Les captures de la 1.9.0 étaient rangées sous l'ancien nom de l'app.
+        let old = pictures.join("TikTok Rust");
+        if old.is_dir() && !directory.exists() {
+            let _ = std::fs::rename(old, &directory);
+        }
+        Some(directory)
     }
 }
 

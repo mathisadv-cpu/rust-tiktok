@@ -1,4 +1,4 @@
-# TikTok Rust
+# Rust TikTok
 
 TikTok pour Windows, dans une fenêtre légère écrite en Rust.
 
@@ -8,7 +8,7 @@ Projet personnel, sans lien avec TikTok ni ByteDance.
 
 ## Installer
 
-Télécharge `TikTokRust-Setup-x.y.z.exe` dans la [dernière version](https://github.com/mathisadv-cpu/tiktok-rust/releases/latest) et lance-le. Pas besoin de droits administrateur.
+Télécharge `RustTikTok-Setup-x.y.z.exe` dans la [dernière version](https://github.com/mathisadv-cpu/tiktok-rust/releases/latest) et lance-le. Pas besoin de droits administrateur.
 
 Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installateur n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 
@@ -71,6 +71,6 @@ Le dossier `android\` contient l'ancienne version pour téléphone, arrêtée à
 
 1. Changer `version` dans `Cargo.toml` et décrire les nouveautés en haut de `CHANGELOG.md` : `cargo test` échoue si elles manquent.
 2. Compiler comme ci-dessus.
-3. Créer une version GitHub avec le tag `vX.Y.Z`, y joindre `TikTokRust-Setup-X.Y.Z.exe` et reprendre le même texte.
+3. Créer une version GitHub avec le tag `vX.Y.Z`, y joindre `RustTikTok-Setup-X.Y.Z.exe` et reprendre le même texte. Joindre aussi une copie nommée `TikTokRust-Setup-X.Y.Z.exe` : les versions jusqu'à la 1.9.0, quand l'app s'appelait TikTok Rust, ne cherchent que ce nom.
 
 Les apps installées la trouvent d'elles-mêmes. Elles vérifient l'empreinte SHA-256 donnée par GitHub avant de l'installer.

@@ -36,7 +36,7 @@ use wry::{
     WebViewExtWindows,
 };
 
-pub const APP_NAME: &str = "TikTok Rust";
+pub const APP_NAME: &str = "Rust TikTok";
 
 const PAGE_SCRIPT: &str = concat!(
     "(() => {\n",

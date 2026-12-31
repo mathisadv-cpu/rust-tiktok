@@ -519,7 +519,7 @@ function createVideoRenderer(options) {
     return { add, reset, isRunning: () => queue.length > 0, stats: () => ({ rate, hertz, source: interval ? video.playbackRate / interval : 0 }) };
   }
 
-  const report = (reason) => console.warn('[TikTok Rust] rendu vidéo :', reason);
+  const report = (reason) => console.warn('[Rust TikTok] rendu vidéo :', reason);
 
   function safely(action) {
     try {

@@ -69,6 +69,14 @@ fn newer<'a>(tag: &'a str, current: &str) -> Option<&'a str> {
     (parse_version(version)? > parse_version(current)?).then_some(version)
 }
 
+/// L'app s'appelait « TikTok Rust » jusqu'à la 1.9.0 : les deux noms de fichier sont acceptés.
+fn installer_asset<'a>(assets: &'a [Asset], version: &str) -> Option<&'a Asset> {
+    ["RustTikTok", "TikTokRust"].iter().find_map(|app| {
+        let name = format!("{app}-Setup-{version}.exe");
+        assets.iter().find(|asset| asset.name == name)
+    })
+}
+
 fn hash(file: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut file = File::open(file)?;
@@ -107,15 +115,14 @@ pub fn fetch(directory: &Path) -> Result<Option<Installer>, Error> {
         return Ok(None);
     };
 
-    let name = format!("TikTokRust-Setup-{version}.exe");
-    let asset = release.assets.iter().find(|a| a.name == name).ok_or("installateur absent")?;
+    let asset = installer_asset(&release.assets, version).ok_or("installateur absent")?;
     let sha256 = asset
         .digest
         .as_deref()
         .and_then(|digest| digest.strip_prefix("sha256:"))
         .ok_or("empreinte absente")?
         .to_ascii_lowercase();
-    let path = directory.join(&name);
+    let path = directory.join(&asset.name);
     let installer = Installer { version: version.to_owned(), path: path.clone(), sha256 };
 
     if !installer.is_intact() {
@@ -167,6 +174,19 @@ mod tests {
         for tag in ["v1.9.3", "v1.9.2", "v0.10.0", "1.10.0", "v1.10", "v1.10.0-beta", "v1.10.0/..", ""] {
             assert_eq!(newer(tag, "1.9.3"), None, "{tag}");
         }
+    }
+
+    #[test]
+    fn installer_is_found_under_both_names() {
+        let asset = |name: &str| Asset { name: name.into(), browser_download_url: String::new(), digest: None };
+        let found = |names: &[&str]| {
+            let assets: Vec<_> = names.iter().map(|name| asset(name)).collect();
+            installer_asset(&assets, "1.9.1").map(|asset| asset.name.clone())
+        };
+        let (new, old) = ("RustTikTok-Setup-1.9.1.exe", "TikTokRust-Setup-1.9.1.exe");
+        assert_eq!(found(&[old, new]).as_deref(), Some(new));
+        assert_eq!(found(&[old]).as_deref(), Some(old));
+        assert_eq!(found(&["RustTikTok-Setup-1.9.0.exe", "..\\x.exe"]), None);
     }
 
     #[test]

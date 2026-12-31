@@ -1,6 +1,6 @@
 [package]
 name = "tiktok-rust"
-version = "1.9.0"
+version = "1.9.1"
 description = "TikTok pour Windows, léger, en Rust"
 edition = "2024"
 
