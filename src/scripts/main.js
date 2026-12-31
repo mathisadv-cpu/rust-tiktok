@@ -5,15 +5,24 @@
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
   const find = (name, root = document) => root.querySelector(`[data-e2e="${name}"]`);
   const theme = createTheme();
-  const settings = createSettingsPanel(post, () => renderer.status(), theme, () => renderer.test());
+  const past = createHistoryMenu(post);
+  const settings = createSettingsPanel(post, () => renderer.status(), theme, () => renderer.test(), past);
   // Les noms de classe de TikTok changent d'une version à l'autre : on s'en passe, sauf pour
   // les étapes d'ouverture du tiroir, nommées par la bibliothèque d'animation.
   const OPEN_DRAWER = '[class*="drawer-enter"]';
   const text = (element) => element?.textContent.trim() ?? '';
 
   // Les premières vidéos arrivent avant les réglages : on garde ce choix-là dans la page.
-  const BEST_SOURCE_KEY = 'ttr-best-source';
-  forceBestSource(() => settings.get('bestSource') ?? localStorage.getItem(BEST_SOURCE_KEY) !== '0');
+  const EARLY_KEY = 'ttr-early';
+  const EARLY = ['bestSource', 'enhance', 'filterWords', 'filterPhotos', 'filterLives'];
+  let kept = {};
+  try {
+    kept = JSON.parse(localStorage.getItem(EARLY_KEY)) ?? {};
+  } catch {}
+  const early = (key, fallback) => settings.get(key) ?? kept[key] ?? fallback;
+  const feed = createFeed(() => ({ photos: early('filterPhotos'), lives: early('filterLives'), text: early('filterWords') }));
+  forceBestSource(() => early('bestSource', true), feed.read);
+  skipHiddenUpscaler(() => early('enhance', true));
   // Les réseaux pèsent lourd : la partie Rust n'envoie que ceux qui servent.
   const models = new Map();
   function loadModel(name) {
@@ -36,7 +45,74 @@
     return value;
   }
 
-  const view = createVideoView(() => !!settings.get('fillScreen'), (fill) => settings.set('fillScreen', fill));
+  /** Vitesse choisie dans notre menu. Comme la rotation, elle ne vaut que pour la vidéo en cours. */
+  const chosenSpeed = new WeakMap();
+  const manualSpeed = (video) => {
+    const choice = chosenSpeed.get(video);
+    return choice?.source === video.currentSrc ? choice.rate : 0;
+  };
+  const speed = {
+    get: (video) => video.playbackRate,
+    set(video, rate) {
+      if (!video || !Number.isFinite(video.duration)) return;
+      chosenSpeed.set(video, { source: video.currentSrc, rate });
+      video.playbackRate = rate;
+    },
+  };
+
+  const pad = (number) => String(number).padStart(2, '0');
+  let capturing = false;
+
+  async function capture() {
+    const video = view.current();
+    const picture = video && renderer.capture(video);
+    if (!picture) return showBanner({ name: 'Rien à capturer', preview: 'Lance d’abord une vidéo.' }, null, 2500);
+    if (capturing) return;
+    capturing = true;
+    try {
+      const angle = view.angleOf(video);
+      let canvas = picture;
+      if (angle) {
+        const lying = angle % 180 !== 0;
+        canvas = new OffscreenCanvas(...(lying ? [picture.height, picture.width] : [picture.width, picture.height]));
+        const context = canvas.getContext('2d', { alpha: false });
+        context.translate(canvas.width / 2, canvas.height / 2);
+        context.rotate(angle * Math.PI / 180);
+        context.drawImage(picture, -picture.width / 2, -picture.height / 2);
+      }
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      const copied = await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => true, () => false);
+      const now = new Date();
+      const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
+      const { author } = feed.describe(video) ?? {};
+      lastCapture = { copied, size: `${canvas.width} × ${canvas.height}` };
+      post({ type: 'save-picture', name: `${author ? `@${author} ` : ''}${date}`, data: await toBase64(blob) });
+    } catch (error) {
+      console.warn('[TikTok Rust] capture :', error);
+      showBanner({ name: 'Capture impossible', preview: 'TikTok protège cette vidéo.' }, null, 4000);
+    } finally {
+      capturing = false;
+    }
+  }
+
+  let lastCapture = {};
+  function pictureSaved(ok) {
+    const { copied, size } = lastCapture;
+    showBanner(ok ? { name: 'Image enregistrée', preview: `${size}${copied ? ', copiée aussi' : ''}. Clique pour ouvrir le dossier.` }
+      : { name: 'Image non enregistrée', preview: copied ? 'Elle est quand même copiée : colle-la où tu veux.' : 'Vérifie l’espace libre sur ton PC.' },
+    ok ? () => post({ type: 'open-pictures' }) : null, 5000);
+  }
+
+  const toBase64 = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+  const view = createVideoView(() => !!settings.get('fillScreen'), (fill) => settings.set('fillScreen', fill), speed, () => capture());
+  /** Au ralenti, la vidéo n'a plus que quelques images par seconde : on en calcule d'autres. */
+  const isSlowed = () => (view.current()?.playbackRate ?? 1) < 1;
 
   const renderer = createVideoRenderer(() => ({
     view: view.get,
@@ -50,7 +126,7 @@
     sharpness: (settings.get('sharpness') ?? 0) * 0.0024,
     vivid: settings.get('vividColors') ? 0.3 : 0,
     ai: settings.get('aiUpscale') ?? 'off',
-    frames: settings.get('frameGen') ?? 'off',
+    frames: (settings.get('frameGen') ?? 'off') === 'off' && isSlowed() ? 'x2' : settings.get('frameGen') ?? 'off',
   }));
 
   async function waitFor(get, timeout = 6000) {
@@ -226,12 +302,14 @@
       setState(state) {
         theme.apply(state.settings);
         settings.setState(state);
-        localStorage.setItem(BEST_SOURCE_KEY, state.settings.bestSource ? '1' : '0');
+        localStorage.setItem(EARLY_KEY, JSON.stringify(Object.fromEntries(EARLY.map((key) => [key, state.settings[key]]))));
         panel.update(!!state.mini);
         renderer.update();
       },
       setBackdrop: theme.setPicture,
       cacheCleared: settings.cacheCleared,
+      historyPage: past.receive,
+      pictureSaved,
       modelLoaded: ({ name, data }) => models.set(name, data),
     }),
   });
@@ -244,6 +322,7 @@
     let action;
     if (e.key === 'F11') action = () => post({ type: 'fullscreen' });
     else if (ctrl && e.key === ',') action = settings.toggle;
+    else if (ctrl && key === 'y' && (settings.isPastOpen() || !settings.isOpen())) action = settings.openPast;
     else if (settings.isOpen()) {
       // Les raccourcis de TikTok ne doivent pas agir derrière le panneau.
       e.stopImmediatePropagation();
@@ -255,6 +334,7 @@
     else if (ctrl && key === 'e') action = toggleComments;
     else if (ctrl && key === 'o') action = view.turn;
     else if (ctrl && key === 'l') action = view.toggleFill;
+    else if (ctrl && key === 's') action = capture;
     if (!action) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -353,21 +433,23 @@
 
   /** TikTok revient à 1.0x à chaque vidéo : on remet la vitesse choisie, sauf sur les directs. */
   function applySpeed(video) {
-    const speed = keptSpeed();
-    if (!speed || !Number.isFinite(video.duration) || !video.closest('[data-e2e="feed-video"]')) return;
+    const manual = manualSpeed(video);
+    const speed = manual || keptSpeed();
+    if (!speed || !Number.isFinite(video.duration) || !(manual || video.closest('[data-e2e="feed-video"]'))) return;
     if (video.playbackRate !== speed) video.playbackRate = speed;
   }
 
   /** Le lecteur afficherait sinon « 1.0x » à côté d'une vidéo accélérée. */
   function updateSpeedLabel() {
-    const speed = keptSpeed();
+    const video = view.current();
+    const speed = (video && manualSpeed(video)) || keptSpeed();
     const control = speed && find('cinema-playback-control-speed');
     if (!control) return;
     const label = `${Number.isInteger(speed) ? speed.toFixed(1) : speed}x`;
     const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node.parentElement.closest('[role="listbox"]')) continue;
-      if (/^\d(\.\d+)?x$/.test(node.data) && node.data !== label) node.data = label;
+      if (/^\d+(\.\d+)?x$/.test(node.data) && node.data !== label) node.data = label;
     }
   }
 
@@ -384,6 +466,7 @@
     const option = target.closest?.('[data-e2e="cinema-playback-panel-speed"] [role="option"]');
     const percent = Math.round(parseFloat(text(option)) * 100);
     if (!(percent >= 25 && percent <= 400)) return;
+    document.querySelectorAll('video').forEach((video) => chosenSpeed.delete(video));
     settings.set('speed', percent);
     setTimeout(() => document.querySelectorAll('video').forEach(applySpeed));
   }, true);
@@ -396,6 +479,41 @@
     updateSpeedLabel();
     renderer.update();
   }, 250);
+
+  // --- Historique --------------------------------------------------------------------
+
+  const WATCHED_AFTER = 3;
+  const watching = { id: '', seconds: 0 };
+
+  /** Petite image de la vidéo : les adresses de TikTok, elles, expirent au bout de quelques jours. */
+  async function thumbnail(video) {
+    try {
+      const scale = 150 / Math.min(video.videoWidth, video.videoHeight);
+      const small = new OffscreenCanvas(Math.round(video.videoWidth * scale), Math.round(video.videoHeight * scale));
+      small.getContext('2d', { alpha: false }).drawImage(video, 0, 0, small.width, small.height);
+      return await toBase64(await small.convertToBlob({ type: 'image/jpeg', quality: 0.7 }));
+    } catch {
+      return '';
+    }
+  }
+
+  setInterval(async () => {
+    const video = settings.get('history') ? view.current() : null;
+    if (!video || video.paused || document.hidden || !Number.isFinite(video.duration)) return;
+    const details = feed.describe(video);
+    if (!details) return;
+    if (details.id !== watching.id) Object.assign(watching, { id: details.id, seconds: 0 });
+    if (++watching.seconds === WATCHED_AFTER) post({ type: 'watched', ...details, thumb: await thumbnail(video) });
+  }, 1000);
+
+  // Le nom du compte, pour s'y retrouver quand il y en a plusieurs.
+  addEventListener('DOMContentLoaded', () => {
+    try {
+      const { user } = JSON.parse(document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__').textContent)
+        .__DEFAULT_SCOPE__['webapp.app-context'];
+      if (user?.uniqueId) post({ type: 'profile', name: user.nickName ?? '', handle: user.uniqueId });
+    } catch {}
+  });
 
   const REMINDER_STEP = 15;
   let watched = 0;

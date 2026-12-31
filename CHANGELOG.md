@@ -3,6 +3,15 @@
 Ce fichier alimente le pop-up affiché après une mise à jour (`src/news.rs`) et les notes de version sur GitHub.
 Une ligne par nouveauté, sous la forme `- **Titre** : explication`.
 
+## 1.9.0
+
+- **Ralenti et accéléré** : un bouton sur la vidéo ouvre un petit menu ×2, ×5 et ×10, dans les deux sens. Au ralenti, l'app calcule des images en plus pour que le mouvement reste fluide.
+- **Capture d'image** : le bouton appareil photo, ou Ctrl + S, enregistre l'image en pleine qualité dans Images > TikTok Rust et la copie, prête à coller.
+- **Vidéos déjà vues** : le bouton à côté des paramètres, ou Ctrl + Y, ouvre l'historique avec une recherche. Il reste sur ton PC. Tu peux l'effacer ou le couper.
+- **Filtres du fil** : masque les vidéos qui contiennent certains mots, hashtags ou comptes, les diaporamas photo et les lives. Dans Paramètres > Fil.
+- **Plusieurs comptes** : ajoute-les dans Paramètres > Comptes et passe de l'un à l'autre sans te déconnecter.
+- **Moins de mémoire** : l'app empêche TikTok de calculer une deuxième image, cachée sous la nôtre.
+
 ## 1.8.0
 
 - **Nettoyage par IA** : efface les défauts de compression de TikTok, comme les contours effilochés et les aplats sales. Activé d'office, au niveau que ta carte graphique tient. À régler dans Paramètres > Qualité vidéo.

@@ -1,5 +1,8 @@
 #![windows_subsystem = "windows"]
 
+mod accounts;
+mod capture;
+mod history;
 mod links;
 mod news;
 mod notify;
@@ -38,6 +41,7 @@ pub const APP_NAME: &str = "TikTok Rust";
 const PAGE_SCRIPT: &str = concat!(
     "(() => {\n",
     include_str!("scripts/theme.js"),
+    include_str!("scripts/history.js"),
     include_str!("scripts/settings.js"),
     include_str!("scripts/gpu.js"),
     include_str!("scripts/model.js"),
@@ -47,6 +51,7 @@ const PAGE_SCRIPT: &str = concat!(
     include_str!("scripts/content.js"),
     include_str!("scripts/contrast.js"),
     include_str!("scripts/enhance.js"),
+    include_str!("scripts/feed.js"),
     include_str!("scripts/video.js"),
     include_str!("scripts/motion.js"),
     include_str!("scripts/panel.js"),
@@ -97,6 +102,18 @@ enum PageMessage {
     Unread { count: u32 },
     /// La page a besoin d'un des réseaux de `MODELS`.
     Model { name: String },
+    /// Une vidéo vient d'être regardée quelques secondes.
+    Watched(history::Entry),
+    History { query: String, offset: usize },
+    /// Sans identifiant, efface tout.
+    ForgetHistory { id: Option<String> },
+    SavePicture { name: String, data: String },
+    OpenPictures,
+    SwitchAccount { id: String },
+    AddAccount,
+    RemoveAccount { id: String },
+    /// Le compte connecté, lu dans la page.
+    Profile { name: String, handle: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,6 +131,7 @@ struct PageState<'a> {
     settings: &'a Settings,
     update: &'a update::Status,
     news: &'a news::News,
+    accounts: &'a accounts::Accounts,
     fullscreen: bool,
     mini: bool,
 }
@@ -133,7 +151,7 @@ enum AppEvent {
     UpdateResult(Result<Option<update::Installer>, ()>),
     CacheCleared(bool),
     /// Le moteur web entier s'est arrêté : il faut recréer la vue.
-    Recreate,
+    Recreate { navigation: u32 },
 }
 
 fn send_later(proxy: &EventLoopProxy<AppEvent>, delay: Duration, event: AppEvent) {
@@ -166,8 +184,11 @@ fn call_page(webview: &Option<WebView>, function: &str, argument: &impl Serializ
 
 /// Base64, et d'une taille plausible : la page réduit les images avant de les envoyer.
 fn is_picture(data: &str) -> bool {
-    (1..=MAX_PICTURE).contains(&data.len())
-        && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    (1..=MAX_PICTURE).contains(&data.len()) && is_base64(data)
+}
+
+pub fn is_base64(data: &str) -> bool {
+    data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
 }
 
 fn is_network_error(args: &ICoreWebView2NavigationCompletedEventArgs) -> bool {
@@ -317,7 +338,9 @@ fn watch_webview(
         unsafe { args.ProcessFailedKind(&mut kind)? };
         // Les autres processus (GPU, audio...) sont relancés par WebView2 lui-même.
         let event = match kind {
-            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => AppEvent::Recreate,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => AppEvent::Recreate {
+                navigation: crash_count.get(),
+            },
             COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => AppEvent::Reload {
                 navigation: crash_count.get(),
             },
@@ -378,11 +401,12 @@ fn run(
     }
 
     let navigation = Rc::new(Cell::new(0));
-    let web_dir = data_dir.join("webview");
+    let mut accounts = accounts::Accounts::load(&data_dir);
+    let mut history = history::History::open(&accounts.directory());
     let backdrop_file = data_dir.join("backdrop.txt");
     let news_file = data_dir.join("version.txt");
-    let mut news = news::News::load(&news_file, web_dir.exists());
-    let mut context = WebContext::new(Some(web_dir));
+    let mut news = news::News::load(&news_file, data_dir.join("webview").exists());
+    let mut context = WebContext::new(Some(accounts.directory().join("webview")));
     let mut webview = Some(build_webview(&window, &mut context, &proxy, &navigation, settings.start_page.url())?);
     apply_zoom(&webview, &window, &settings, false);
 
@@ -456,6 +480,8 @@ fn run(
             }
             Event::UserEvent(event) => {
                 let mut refresh = false;
+                let mut account_changed = false;
+                let mut rebuild = false;
                 match event {
                     AppEvent::Page(PageMessage::Fullscreen) if page_fullscreen => {
                         f11 = false;
@@ -567,6 +593,38 @@ fn run(
                             call_page(&webview, "modelLoaded", &serde_json::json!({ "name": name, "data": data }));
                         }
                     }
+                    AppEvent::Page(PageMessage::Watched(entry)) => {
+                        // Un disque plein ne vaut pas une fenêtre d'erreur à chaque vidéo.
+                        if settings.history {
+                            let _ = history.add(entry);
+                        }
+                    }
+                    AppEvent::Page(PageMessage::History { query, offset }) => {
+                        call_page(&webview, "historyPage", &history.page(query, offset));
+                    }
+                    AppEvent::Page(PageMessage::ForgetHistory { id }) => {
+                        let done = match id {
+                            Some(id) => history.remove(&id),
+                            None => history.clear(),
+                        };
+                        if let Err(error) = done {
+                            platform::show_error(&format!("Impossible d'effacer l'historique :\n{error}"));
+                        }
+                    }
+                    AppEvent::Page(PageMessage::SavePicture { name, data }) => {
+                        let saved = platform::captures_dir(&data_dir)
+                            .and_then(|directory| capture::save(&directory, &name, &data).ok());
+                        call_page(&webview, "pictureSaved", &saved.is_some());
+                    }
+                    AppEvent::Page(PageMessage::OpenPictures) => {
+                        if let Some(directory) = platform::captures_dir(&data_dir) {
+                            platform::open_in_browser(&directory.to_string_lossy());
+                        }
+                    }
+                    AppEvent::Page(PageMessage::SwitchAccount { id }) => account_changed = accounts.switch(&id),
+                    AppEvent::Page(PageMessage::AddAccount) => account_changed = accounts.add(),
+                    AppEvent::Page(PageMessage::RemoveAccount { id }) => refresh = accounts.remove(&id),
+                    AppEvent::Page(PageMessage::Profile { name, handle }) => refresh = accounts.describe(&name, &handle),
                     AppEvent::CacheCleared(ok) => call_page(&webview, "cacheCleared", &ok),
                     AppEvent::OpenConversation(name) => {
                         window.set_minimized(false);
@@ -581,18 +639,32 @@ fn run(
                             let _ = webview.reload();
                         }
                     }
-                    AppEvent::Recreate => {
-                        page_fullscreen = false;
-                        webview = None;
-                        let url = settings.start_page.url();
-                        match build_webview(&window, &mut context, &proxy, &navigation, url) {
-                            Ok(new) => {
-                                webview = Some(new);
-                                apply_zoom(&webview, &window, &settings, mini);
-                            }
-                            Err(_) => {
-                                send_later(&proxy, Duration::from_secs(3), AppEvent::Recreate)
-                            }
+                    // La vue fermée lors d'un changement de compte peut le signaler après coup.
+                    AppEvent::Recreate { navigation: expected } if expected != navigation.get() => {}
+                    AppEvent::Recreate { .. } => rebuild = true,
+                }
+
+                if account_changed {
+                    history = history::History::open(&accounts.directory());
+                    unread = 0;
+                    rebuild = true;
+                }
+                if rebuild {
+                    page_fullscreen = false;
+                    webview = None;
+                    if account_changed {
+                        context = WebContext::new(Some(accounts.directory().join("webview")));
+                    }
+                    navigation.set(navigation.get().wrapping_add(1));
+                    let url = settings.start_page.url();
+                    match build_webview(&window, &mut context, &proxy, &navigation, url) {
+                        Ok(new) => {
+                            webview = Some(new);
+                            apply_zoom(&webview, &window, &settings, mini);
+                        }
+                        Err(_) => {
+                            let navigation = navigation.get();
+                            send_later(&proxy, Duration::from_secs(3), AppEvent::Recreate { navigation })
                         }
                     }
                 }
@@ -616,6 +688,7 @@ fn run(
                         settings: &settings,
                         update: &status,
                         news: &news,
+                        accounts: &accounts,
                         fullscreen: wanted,
                         mini,
                     };

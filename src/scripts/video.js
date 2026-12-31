@@ -1,7 +1,7 @@
 // Qualité vidéo : choix de la meilleure source, puis rendu haute précision par la carte graphique.
 
 /** Le lecteur de TikTok descend souvent en 540p ou 720p. On ne lui laisse que la meilleure version. */
-function forceBestSource(isEnabled) {
+function forceBestSource(isEnabled, onData) {
   const canPlay = (codec) => !!window.MediaSource?.isTypeSupported(`video/mp4; codecs="${codec}"`);
   const hevc = canPlay('hvc1.1.6.L120.90');
   const size = ({ PlayAddr }) => Math.min(PlayAddr?.Width || 0, PlayAddr?.Height || 0);
@@ -20,7 +20,10 @@ function forceBestSource(isEnabled) {
   }
 
   // Une erreur ici ne doit jamais empêcher la page de lire ses données.
-  function process(data) {
+  function process(data, url) {
+    try {
+      onData(data, url);
+    } catch {}
     try {
       if (isEnabled()) keepBest(data);
     } catch {}
@@ -45,7 +48,19 @@ function forceBestSource(isEnabled) {
   const { json } = Response.prototype;
   Response.prototype.json = async function () {
     const data = await json.call(this);
-    return this.url.includes('/api/') ? process(data) : data;
+    return this.url.includes('/api/') ? process(data, this.url) : data;
+  };
+}
+
+/**
+ * TikTok agrandit lui-même les petites vidéos, dans un second canvas que le nôtre recouvre : une
+ * centaine de Mo pour une image jamais vue. Sans ce canvas, son lecteur s'en passe de lui-même.
+ */
+function skipHiddenUpscaler(isHidden) {
+  const { transferControlToOffscreen } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.transferControlToOffscreen = function () {
+    if (isHidden() && this.closest('tt-vod-sr-wrap')) throw new DOMException('inutile', 'NotSupportedError');
+    return transferControlToOffscreen.call(this);
   };
 }
 
@@ -318,7 +333,8 @@ function createVideoRenderer(options) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, reader.canvas);
 
     const { sharpness, vivid, ai, clean, contentType, multi, relief, hint } = options();
-    const level = cleanLevel(clean);
+    // En accéléré, les images passent trop vite pour qu'on les voie, et il y en a bien plus.
+    const level = video.playbackRate > 2 ? undefined : cleanLevel(clean);
     let received = source;
     cleaning = null;
     if (level) {
@@ -457,6 +473,8 @@ function createVideoRenderer(options) {
         let time = clock === null ? Infinity : clock + now / 1000 * speed - interval - 0.006 * speed;
         let { times, fps } = parseRate(options().frames) ?? { times: 1 };
         // Moins d'images que la vidéo n'en a déjà : autant montrer les siennes.
+        // Au ralenti, chaque image dure plus longtemps : il en faut d'autant plus entre deux.
+        if (times && speed < 1) times = Math.round(times / speed);
         if (fps && interval && fps <= speed / interval * 1.05) [times, fps] = [1, undefined];
         if (fps) time = Math.floor(time * fps / speed + 0.01) * speed / fps;
         let i = 1;
@@ -627,8 +645,34 @@ function createVideoRenderer(options) {
 
   document.addEventListener('playing', update, true);
 
+  /** L'image de `target` à sa taille d'origine, avec le rendu amélioré s'il est actif. */
+  function capture(target) {
+    const { videoWidth: width, videoHeight: height } = target;
+    if (!width || target.readyState < 2) return null;
+    const picture = new OffscreenCanvas(width, height);
+    const context = picture.getContext('2d', { alpha: false });
+    if (target === video && layout) {
+      const shown = layout;
+      try {
+        layout = { ...shown, width, height, ratioX: 1, ratioY: 1 };
+        Object.assign(canvas, { width, height });
+        paint(null, null);
+        context.drawImage(canvas, 0, 0);
+        return picture;
+      } catch (error) {
+        report(error);
+      } finally {
+        layout = shown;
+        safely(render);
+      }
+    }
+    context.drawImage(target, 0, 0);
+    return picture;
+  }
+
   return {
     update,
+    capture,
     isActive: () => !!video && !!canvas?.isConnected,
     /** Redonne sa chance au rendu après un arrêt automatique. */
     retry: () => {

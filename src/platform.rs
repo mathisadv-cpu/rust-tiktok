@@ -1,12 +1,13 @@
 //! Petits appels Win32 : instance unique, position de fenêtre, démarrage avec Windows...
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use windows::{
     Win32::{
         Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, RECT},
         System::{
+            Com::CoTaskMemFree,
             Registry::{
                 HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
                 RegSetKeyValueW,
@@ -14,7 +15,7 @@ use windows::{
             Threading::CreateMutexW,
         },
         UI::{
-            Shell::ShellExecuteW,
+            Shell::{FOLDERID_Pictures, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW},
             WindowsAndMessaging::{
                 FindWindowW, GetForegroundWindow, GetWindowPlacement, IsIconic, MB_ICONERROR, MB_OK, MessageBoxW,
                 SW_HIDE, SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetForegroundWindow,
@@ -150,6 +151,20 @@ pub fn work_area(hwnd: isize) -> Option<RECT> {
     }
 }
 
+/// Où vont les captures : « Images », même déplacé par l'utilisateur ou par OneDrive.
+pub fn captures_dir(data_dir: &Path) -> Option<PathBuf> {
+    if TEST {
+        return Some(data_dir.join("captures"));
+    }
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?;
+        let folder = path.to_string().ok();
+        CoTaskMemFree(Some(path.0.cast()));
+        Some(PathBuf::from(folder?).join(crate::APP_NAME))
+    }
+}
+
+/// Ouvre une adresse dans le navigateur, ou un dossier dans l'Explorateur.
 pub fn open_in_browser(url: &str) {
     unsafe {
         ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);

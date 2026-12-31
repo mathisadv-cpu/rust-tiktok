@@ -84,6 +84,12 @@ pub struct Settings {
     /// En pourcentage, comme la transparence.
     pub backdrop_dim: u16,
     pub menu_transparency: u16,
+    /// Note les vidéos regardées, sur ce PC seulement.
+    pub history: bool,
+    /// Retire du fil les diaporamas, les directs et les vidéos qui contiennent ces mots.
+    pub filter_photos: bool,
+    pub filter_lives: bool,
+    pub filter_words: String,
     pub font: String,
     pub corners: String,
 }
@@ -128,6 +134,10 @@ impl Default for Settings {
             backdrop_blur: 0,
             backdrop_dim: 45,
             menu_transparency: 70,
+            history: true,
+            filter_photos: false,
+            filter_lives: false,
+            filter_words: String::new(),
             font: "default".into(),
             corners: "default".into(),
         }

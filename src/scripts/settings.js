@@ -1,10 +1,22 @@
 // Panneau de paramètres. Vit dans un shadow DOM : ni le style ni le code de TikTok ne l'atteignent.
-function createSettingsPanel(post, getVideo, theme, testCard) {
+function createSettingsPanel(post, getVideo, theme, testCard, past) {
   const GROUPS = [
     ['Mises à jour', [
       ['autoUpdate', 'Mise à jour automatique', 'Téléchargée en arrière-plan, installée quand tu fermes l’app.'],
       ['update'],
       ['news'],
+    ]],
+    ['Comptes', [
+      ['accounts'],
+    ]],
+    ['Fil', [
+      ['filterWords', 'Masquer les vidéos contenant', 'Mots, #hashtags ou @comptes, séparés par des virgules. Vaut pour les prochaines vidéos chargées.', 'text'],
+      ['filterPhotos', 'Masquer les diaporamas photo'],
+      ['filterLives', 'Masquer les lives'],
+    ]],
+    ['Historique', [
+      ['history', 'Retenir les vidéos regardées', 'Dès 3 secondes. La liste reste sur ton PC, séparée pour chaque compte.'],
+      ['past'],
     ]],
     ['Apparence', [
       ['themes'],
@@ -65,7 +77,8 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     ]],
   ];
   const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['Ctrl + H', 'Mode épuré'],
-    ['Ctrl + O', 'Tourner la vidéo'], ['Ctrl + L', 'Remplir l’écran'], ['Ctrl + D', 'Mini-fenêtre'], ['Ctrl + J', 'Comparer le rendu'], ['F11', 'Plein écran']];
+    ['Ctrl + O', 'Tourner la vidéo'], ['Ctrl + L', 'Remplir l’écran'], ['Ctrl + S', 'Capturer l’image'], ['Ctrl + Y', 'Historique'],
+    ['Ctrl + D', 'Mini-fenêtre'], ['Ctrl + J', 'Comparer le rendu'], ['F11', 'Plein écran']];
 
   const CLEAN_HINTS = {
     off: 'Une IA efface les défauts de compression de TikTok : petits carrés, contours baveux, aplats sales.',
@@ -136,6 +149,9 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     .row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 48px; padding: 7px 0; }
     .row + .row { border-top: 1px solid var(--line); }
     label.row { cursor: pointer; }
+    input:is([type="text"], [type="search"]) { width: 210px; padding: 8px 12px; border: 0; border-radius: 8px; background: var(--control); color: var(--text); font-size: 14px; }
+    ::placeholder { color: var(--muted); }
+    .row .pair { display: flex; flex: none; gap: 8px; }
     .hint { display: block; color: var(--muted); font-size: 12.5px; }
     .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; padding: 8px 0 12px; }
     .theme { padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
@@ -184,7 +200,7 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
   `;
 
   let state = null;
-  let host, dialog, gear, restore, updateText, updateButton, cacheText, cacheButton;
+  let host, dialog, pastDialog, pastButton, gear, restore, updateText, updateButton, cacheText, cacheButton;
   let statusText, news, newsTitle, newsBody;
   let updateBar, updateBarText;
   // Une nouvelle recherche, même ratée, ne doit pas faire disparaître une version déjà prête.
@@ -233,7 +249,53 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     return [element(tag, { className: 'row' }, label, control), hintElement];
   }
 
+  const CROSS = 'M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4l-6.3 6.3-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z';
+  let accountList;
+
+  function buildAccount({ id, name, handle }, index, list) {
+    const active = id === state.accounts.active;
+    const open = element('button', { type: 'button', className: 'action', textContent: active ? 'Ouvert' : 'Ouvrir', disabled: active });
+    open.onclick = () => post({ type: 'switch-account', id });
+    const buttons = element('span', { className: 'pair' });
+    // Le premier compte et celui qui est ouvert ne se retirent pas.
+    if (index && !active) {
+      const remove = element('button', { type: 'button', className: 'action', textContent: 'Retirer' });
+      let sure = 0;
+      remove.onclick = () => {
+        if (sure) return post({ type: 'remove-account', id });
+        remove.textContent = 'Retirer pour de bon ?';
+        remove.classList.add('primary');
+        sure = setTimeout(() => {
+          sure = 0;
+          remove.textContent = 'Retirer';
+          remove.classList.remove('primary');
+        }, 4000);
+      };
+      buttons.append(remove);
+    }
+    buttons.append(open);
+    return row('div', name || (handle ? `@${handle}` : `Compte ${index + 1}`), handle ? `@${handle}` : 'Pas encore connecté', buttons)[0];
+  }
+
+  let shownAccounts = '';
+  function renderAccounts() {
+    const key = JSON.stringify(state.accounts);
+    if (key === shownAccounts) return; // Ne pas annuler une confirmation en cours.
+    shownAccounts = key;
+    const { list } = state.accounts;
+    const add = element('button', { type: 'button', className: 'action', textContent: 'Ajouter', disabled: list.length >= 8 });
+    add.onclick = () => post({ type: 'add-account' });
+    accountList.replaceChildren(...list.map(buildAccount),
+      row('div', 'Autre compte', 'Chacun garde sa connexion. Les messages ne sont signalés que pour le compte ouvert.', add)[0]);
+  }
+
   function buildRow([key, title, hint, options]) {
+    if (key === 'accounts') return (accountList = element('div'));
+    if (key === 'past') {
+      const button = element('button', { type: 'button', className: 'action', textContent: 'Voir' });
+      button.onclick = openPast;
+      return row('div', 'Vidéos déjà vues', 'Pour les retrouver, les chercher ou les effacer.', button)[0];
+    }
     if (key === 'update') {
       updateButton = element('button', { type: 'button', className: 'action' });
       updateButton.onclick = () => post({ type: state.update.state === 'ready' ? 'install-update' : 'check-update' });
@@ -315,7 +377,10 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
       return line;
     }
     let control;
-    if (options === 'color') {
+    if (options === 'text') {
+      control = element('input', { type: 'text', placeholder: 'foot, #pub, @compte', spellcheck: false });
+      control.onchange = () => change(key, control.value.slice(0, 1000));
+    } else if (options === 'color') {
       control = element('input', { type: 'color' });
       control.oninput = () => preview({ [key]: control.value });
       control.onchange = () => change(key, control.value);
@@ -385,7 +450,7 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     const root = element('div');
     const shadow = root.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(CSS);
+    sheet.replaceSync(CSS + past.css);
     shadow.adoptedStyleSheets = [sheet];
 
     gear = element('button', { type: 'button', className: 'gear', title: 'Paramètres de l’app (Ctrl+,)' },
@@ -393,18 +458,25 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     gear.setAttribute('aria-label', 'Paramètres de l’app');
     gear.onclick = toggle;
 
+    pastButton = element('button', { type: 'button', className: 'gear past-button', title: 'Vidéos déjà vues (Ctrl+Y)' },
+      icon('M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2 4.9l-1.4 1.4A9 9 0 1 0 13 3zM12 7.5v5l4.2 2.5.8-1.3-3.5-2.1V7.5z'));
+    pastButton.setAttribute('aria-label', 'Vidéos déjà vues');
+    pastButton.onclick = openPast;
+
     restore = element('button', { type: 'button', className: 'gear restore', title: 'Agrandir (Ctrl+D)' },
       icon('M4 4h7v2H7.4l4.3 4.3-1.4 1.4L6 7.4V11H4zM20 20h-7v-2h3.6l-4.3-4.3 1.4-1.4 4.3 4.3V13h2z'));
     restore.setAttribute('aria-label', 'Agrandir la fenêtre');
     restore.onclick = () => post({ type: 'mini' });
 
-    const close = element('button', { type: 'button', className: 'close' },
-      icon('M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4l-6.3 6.3-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z'));
-    close.setAttribute('aria-label', 'Fermer');
-    close.onclick = () => dialog.close();
+    const buildClose = () => {
+      const button = element('button', { type: 'button', className: 'close' }, icon(CROSS));
+      button.setAttribute('aria-label', 'Fermer');
+      button.onclick = () => button.closest('dialog').close();
+      return button;
+    };
 
     dialog = element('dialog', {},
-      element('header', {}, element('h2', { textContent: 'Paramètres' }), close),
+      element('header', {}, element('h2', { textContent: 'Paramètres' }), buildClose()),
       element('main', {},
         ...GROUPS.flatMap(([title, rows]) => [element('h3', { textContent: title }), ...rows.map(buildRow)]),
         element('h3', { textContent: 'Raccourcis' }),
@@ -434,7 +506,8 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     restart.onclick = () => post({ type: 'install-update' });
     updateBar = element('div', { className: 'update', hidden: true }, updateBarText = element('b'), restart, later);
     updateBar.setAttribute('role', 'status');
-    shadow.append(gear, restore, updateBar, dialog, news);
+    pastDialog = past.build({ element, icon, CROSS }, buildClose());
+    shadow.append(gear, pastButton, restore, updateBar, dialog, news, pastDialog);
     return root;
   }
 
@@ -444,7 +517,10 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     // TikTok peut reconstruire la page : on se remet en place si besoin.
     if (!host.isConnected) document.documentElement.append(host);
     renderAppearance();
+    renderAccounts();
     for (const [key, control] of Object.entries(controls)) {
+      // Ne pas effacer ce qui est en train d'être tapé.
+      if (control.type === 'text' && control.matches(':focus')) continue;
       if (control.type === 'checkbox') control.checked = state.settings[key];
       else control.value = state.settings[key];
     }
@@ -470,7 +546,8 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     gear.classList.toggle('dot', update === 'ready');
     const fullscreen = state.fullscreen || !!document.fullscreenElement;
     gear.hidden = fullscreen || state.mini;
-    gear.classList.toggle('quiet', state.settings.cleanMode);
+    pastButton.hidden = gear.hidden || !state.settings.history;
+    for (const button of [gear, pastButton]) button.classList.toggle('quiet', state.settings.cleanMode);
     restore.hidden = fullscreen || !state.mini;
     if (update === 'ready') readyVersion = version;
     updateBar.hidden = readyVersion === postponed || fullscreen || state.mini;
@@ -495,9 +572,17 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
     news.showModal();
   }
 
+  function openPast() {
+    render();
+    if (!dialog || news.open) return;
+    dialog.close();
+    past.open();
+  }
+
   function toggle() {
     render();
     if (!dialog || news.open) return;
+    pastDialog.close();
     if (dialog.open) dialog.close();
     else dialog.showModal();
   }
@@ -511,7 +596,9 @@ function createSettingsPanel(post, getVideo, theme, testCard) {
 
   return {
     toggle,
-    isOpen: () => !!(dialog?.open || news?.open),
+    openPast,
+    isPastOpen: () => !!pastDialog?.open,
+    isOpen: () => !!(dialog?.open || news?.open || pastDialog?.open),
     get: (key) => state?.settings[key],
     set: (key, value) => state && change(key, value),
     isMini: () => !!state?.mini,
