@@ -28,7 +28,11 @@ function readCleaner(packed) {
   };
 }
 
-function createCleaner(gpu, packed) {
+/**
+ * Un seul réseau sert à la fois : ils partagent leurs surfaces de travail. `alone` en donne de
+ * séparées, pour le test qui tourne pendant la lecture.
+ */
+function createCleaner(gpu, packed, alone = false) {
   const { gl } = gpu;
   const { sets, depth, head, body, tail } = readCleaner(packed);
   const HEADER = '#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n';
@@ -106,17 +110,20 @@ function createCleaner(gpu, packed) {
   };
 
   const blocks = { head: head.map(gpu.block), body: body.map((layer) => layer.map(gpu.block)), tail: gpu.block(tail) };
-  const now = gpu.target(3);
-  const fixed = gpu.target(1);
-  const moved = gpu.target(1);
+  const surface = (name, count, options) => (alone ? gpu.target(count, options) : gpu.share(name, count, options));
+  const now = surface('clean-now', 3);
+  const fixed = surface('clean-fixed', 1);
+  // Libre dès la fin du nettoyage : l'étape suivante du rendu s'en sert aussi.
+  const moved = surface('full', 1);
   // Une couche écrit dans une banque en lisant l'autre.
-  const banks = [0, 1].map(() => head.map(() => gpu.target(4)));
+  const banks = [0, 1].map((bank) => head.map((_, set) => surface(`clean-${bank}-${set}`, 4)));
   // Au-delà de quatre textures à la fois, les cartes ralentissent d'un coup : chaque ensemble est
   // calculé à part, et une couche sur deux les croise pour que l'information circule.
   const crossed = (i, set, slot) => (sets === 2 && i % 2 ? (slot < 2 ? 0 : 4) + set * 2 + slot % 2 : set * 4 + slot);
-  const fixes = gpu.target(3);
+  // L'image découpée ne sert plus une fois la première couche passée : on écrit par-dessus.
+  const fixes = now;
   // Deux résultats en alternance : l'un se dessine pendant que l'autre sert de mémoire.
-  const results = [0, 1].map(() => gpu.target(1, { filter: gl.LINEAR }));
+  const results = [0, 1].map((i) => surface(`clean-result-${i}`, 1, { filter: gl.LINEAR }));
   let turn = 0;
   let remembers = false;
 
@@ -161,7 +168,7 @@ function createCleaner(gpu, packed) {
       remembers = false;
     },
     release() {
-      [now, fixes, fixed, moved, ...banks.flat(), ...results].forEach(gpu.release);
+      [now, fixed, moved, ...banks.flat(), ...results].forEach(gpu.release);
       [...blocks.head, ...blocks.body.flat(), blocks.tail].forEach((handle) => gl.deleteBuffer(handle));
       Object.values(programs).forEach(({ program }) => gl.deleteProgram(program));
     },

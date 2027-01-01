@@ -84,7 +84,7 @@ function createEnhancer(gpu, loadModel) {
         let packed = null;
         for (let i = 0; i < 100 && !(packed = loadModel(`real-${level}`)); i++) await pause(50);
         if (!packed) throw new Error('réseau absent');
-        const test = createCleaner(gpu, packed);
+        const test = createCleaner(gpu, packed, true);
         try {
           for (let i = 0; i < 300 && !test.isReady(); i++) await pause(20);
           gpu.draw(fill, {}, blank, width, height);

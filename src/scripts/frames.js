@@ -199,7 +199,7 @@ function createInterpolator(gpu) {
     isReady: () => gpu.isReady([REDUCE, SEARCH, SMOOTH, PAIR, DRAW]),
     /** Luminances réduites d'une image, à garder tant qu'elle sert. */
     createPyramid: () => Array.from({ length: LEVELS }, () => gpu.target(1, linear)),
-    createMotion: () => gpu.target(2, linear),
+    createMotion: () => gpu.target(2, { ...linear, levels: true }),
 
     describe(image, width, height, pyramid) {
       const scale = Math.min(1, FINEST / Math.min(width, height));

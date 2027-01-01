@@ -176,7 +176,13 @@ function createVideoRenderer(options) {
   const refused = new WeakSet();
   let player = null;
   const BENCH_KEY = 'ttr-card';
-  let canvas, gl, gpu, programs, source, targets, upscaler, interpolator, enhancer, contrast;
+  /** Au-delà, en millisecondes, une surface qui ne sert plus est rendue. */
+  const IDLE = 4000;
+  let canvas, gl, gpu, programs, targets,
+    source = null,
+    painted = 0,
+    asleep = true,
+    upscaler, interpolator, enhancer, contrast;
   const content = createContentGuess();
   let reader = null;
   let video = null;
@@ -199,13 +205,12 @@ function createVideoRenderer(options) {
     if (!gl?.getExtension('EXT_color_buffer_float')) throw new Error('webgl');
     canvas.addEventListener('webglcontextlost', () => {
       detach();
-      canvas = upscaler = interpolator = enhancer = contrast = null;
+      canvas = upscaler = interpolator = enhancer = contrast = source = gpu = null;
       failures++;
     }, { once: true });
     gpu = createGpu(gl);
     programs = { deband: gpu.compile(DEBAND), scale: gpu.compile(SCALE), finish: gpu.compile(FINISH) };
-    source = gpu.texture();
-    targets = [0, 1, 2].map(() => gpu.target());
+    targets = [gpu.share('full', 1), gpu.target(), gpu.target()];
     enhancer = createEnhancer(gpu, options().loadModel);
     player = createPlayer();
   }
@@ -225,8 +230,11 @@ function createVideoRenderer(options) {
     const width = Math.round(Math.min(box.width, videoWidth * scaleX) * ratio);
     const height = Math.round(Math.min(box.height, videoHeight * scaleY) * ratio);
     const snap = (start, length, pixels) => (Math.round((start + length / 2) * ratio - pixels / 2) / ratio - start);
+    // Seul l'agrandissement du cadre vaut aussi pour le canvas : TikTok agrandit parfois la vidéo
+    // elle-même, comme dans l'aperçu des lives, et le canvas posé à côté n'en hérite pas.
+    const around = video.offsetParent;
     // offsetWidth est arrondi : un écart infime n'est pas une vraie transformation.
-    const stretch = box.width / offsetWidth;
+    const stretch = around?.offsetWidth ? around.getBoundingClientRect().width / around.offsetWidth : 1;
     const zoom = Math.abs(stretch - 1) < 0.01 ? 1 : stretch;
     // La vidéo peut être centrée par une transformation, que offsetLeft ignore.
     const parent = video.offsetParent;
@@ -327,19 +335,26 @@ function createVideoRenderer(options) {
       Object.assign(reader.canvas, { width: videoWidth, height: videoHeight });
     }
     reader.drawImage(video, 0, 0);
+    painted = performance.now();
+    asleep = false;
+    if (source?.width !== videoWidth || source.height !== videoHeight) {
+      gl.deleteTexture(source?.handle ?? null);
+      source = { handle: gpu.texture(), width: videoWidth, height: videoHeight };
+    }
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, source);
+    gl.bindTexture(gl.TEXTURE_2D, source.handle);
     // Lève une SecurityError si la vidéo vient d'un autre site sans autorisation.
+    // Pas de mémoire de taille fixe ici : le navigateur ferait passer chaque image par la RAM.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, reader.canvas);
 
     const { sharpness, vivid, ai, clean, contentType, multi, relief, hint } = options();
     // En accéléré, les images passent trop vite pour qu'on les voie, et il y en a bien plus.
     const level = video.playbackRate > 2 ? undefined : cleanLevel(clean);
-    let received = source;
+    let received = source.handle;
     cleaning = null;
     if (level) {
       const type = contentType === 'auto' ? content.guess(video, reader.canvas, videoWidth, videoHeight, hint(video)) : contentType;
-      const cleaned = enhancer.clean(source, videoWidth, videoHeight, metadata?.mediaTime ?? null, { level, content: type, multi });
+      const cleaned = enhancer.clean(source.handle, videoWidth, videoHeight, metadata?.mediaTime ?? null, { level, content: type, multi });
       if (cleaned) {
         received = cleaned;
         cleaning = { level, type };
@@ -357,7 +372,7 @@ function createVideoRenderer(options) {
     contrast ??= createLocalContrast(gpu);
     const embossed = relief > 0 && contrast.isReady();
     // Sans relief, n'importe quelle texture convient : elle n'est pas lue.
-    const masses = embossed ? contrast.analyze(targets[2].textures[0], width, height) : source;
+    const masses = embossed ? contrast.analyze(targets[2].textures[0], width, height) : source.handle;
     gpu.draw(programs.finish, { image: targets[2].textures[0], masses, relief: embossed ? relief : 0, sharpness, vivid, seed: Math.random() * 100, flip: target ? 0 : 1 },
       target, width, height);
   }
@@ -614,9 +629,31 @@ function createVideoRenderer(options) {
     return best;
   }
 
+  /**
+   * Rend la mémoire de la carte graphique. L'image affichée reste dans le canvas : en pause, derrière
+   * le menu ou fenêtre réduite, le reste ne sert à rien et se recrée en une image.
+   */
+  function rest() {
+    if (!gpu || asleep || benching) return;
+    if (performance.now() - painted < IDLE) {
+      // Lecture en cours : seulement ce que cette vidéo n'utilise pas, comme un autre réseau.
+      if (gpu.sweep(IDLE)) enhancer.forget();
+      return;
+    }
+    asleep = true;
+    player.reset();
+    enhancer.forget();
+    gpu.sweep(0);
+    gl.deleteTexture(source?.handle ?? null);
+    source = reader = null;
+    if (!video) Object.assign(canvas, { width: 1, height: 1 });
+    gl.flush();
+  }
+
   let applied = '';
 
   function update() {
+    rest();
     if (document.hidden) return;
     const { enabled, ...look } = options();
     const wanted = enabled && failures < 3 ? currentVideo() : null;

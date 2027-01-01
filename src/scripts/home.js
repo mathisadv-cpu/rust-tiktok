@@ -43,12 +43,17 @@ function createTikTokData() {
 
   return {
     user() {
+      // Les pages des lives n'écrivent pas toutes le compte : on garde alors celui du fil.
+      const KEY = 'ttr-user';
       try {
         const { user } = JSON.parse(document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__').textContent)
           .__DEFAULT_SCOPE__['webapp.app-context'];
-        return user?.uniqueId ? { id: user.uniqueId, name: user.nickName || user.uniqueId, secUid: user.secUid, avatar: https(user.avatarUri?.[0]) } : null;
+        const found = user?.uniqueId ? { id: user.uniqueId, name: user.nickName || user.uniqueId, secUid: user.secUid, avatar: https(user.avatarUri?.[0]) } : null;
+        if (found) sessionStorage.setItem(KEY, JSON.stringify(found));
+        else sessionStorage.removeItem(KEY);
+        return found;
       } catch {
-        return null;
+        return JSON.parse(sessionStorage.getItem(KEY));
       }
     },
     async stats({ id, secUid }) {
@@ -200,11 +205,16 @@ function createHome(post, tools) {
     }
   }
 
+  /**
+   * Les lives et l'espace créateur sont d'autres applications de TikTok : elles ne connaissent pas
+   * les pages du fil, et y passer sans recharger laisserait un affichage cassé.
+   */
+  const elsewhere = () => /^\/(live|tiktokstudio)(\/|$)/.test(location.pathname) || onLive() || !!document.getElementById('tiktok-live-main-container-id');
+
   /** Change de page sans la recharger, comme un clic sur un lien de TikTok. */
   function visit(path) {
     // Sans compte, TikTok répond à ce raccourci par une vérification : on charge la page normalement.
-    // Les lives sont une autre application de TikTok, qui ne connaît pas les pages du fil.
-    if (!user || onLive()) return location.assign(path);
+    if (!user || elsewhere() || !find('nav-foryou')) return location.assign(path);
     history.pushState({ key: 'ttr', idx: (history.state?.idx ?? 0) + 1 }, '', path);
     dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
   }
@@ -218,7 +228,23 @@ function createHome(post, tools) {
     }, 3000);
   }
 
+  /** TikTok laisse parfois une page vide après un changement : on la charge alors normalement. */
+  let settling = 0;
+  function settle(path) {
+    clearTimeout(settling);
+    const same = () => (location.pathname === '/' ? '/foryou' : location.pathname) === path;
+    const isShown = (e) => e.offsetWidth > 40 && e.offsetHeight > 15;
+    settling = setTimeout(() => {
+      if (document.hidden || open || !same() || [...document.querySelectorAll('[role="dialog"], [class*="captcha"]')].some(isShown)) return;
+      const filled = [...document.querySelectorAll('video, :is(main, [id^="main-content"]) :is(img, p, h1, h2, h3)')].some(isShown);
+      if (!filled) location.assign(path);
+    }, 7000);
+  }
+
   function clickNav(key, path) {
+    if (path) settle(path);
+    // Sur les pages des lives, ces liens n'existent pas ou ne mènent pas au fil.
+    if (path && elsewhere()) return location.assign(path);
     const target = find(`nav-${key}`);
     if (target) (target.closest('a, button') ?? target).click();
     else if (path) visit(path);
@@ -227,15 +253,20 @@ function createHome(post, tools) {
 
   /** Ouvre un panneau du menu de TikTok depuis une page qui ne l'a pas : on passe par le fil. */
   function later(key) {
-    sessionStorage.setItem(AFTER_KEY, key);
+    sessionStorage.setItem(AFTER_KEY, JSON.stringify({ key, until: Date.now() + 15000 }));
     location.assign('/foryou');
   }
 
+  let triedAt = 0;
   function finishLater() {
-    const key = sessionStorage.getItem(AFTER_KEY);
-    if (!key || onLive() || !find(`nav-${key}`)) return;
-    sessionStorage.removeItem(AFTER_KEY);
-    PLACES[key]?.();
+    const { key, until } = JSON.parse(sessionStorage.getItem(AFTER_KEY)) ?? {};
+    if (!key || elsewhere()) return;
+    if (Date.now() > until || document.querySelector('[class*="drawer-enter"]')) sessionStorage.removeItem(AFTER_KEY);
+    // Un clic arrivé trop tôt se perd : on recommence tant que le panneau ne s'ouvre pas.
+    else if (find(`nav-${key}`) && Date.now() - triedAt > 1500) {
+      triedAt = Date.now();
+      PLACES[key]?.();
+    }
   }
 
   const PLACES = {
@@ -255,7 +286,14 @@ function createHome(post, tools) {
     else location.assign('/login');
   }
 
+  let going = false;
   async function go(action, event) {
+    // Un double clic ouvrirait deux pages à la fois.
+    if (going) return;
+    going = true;
+    setTimeout(() => (going = false), 700);
+    // Déjà derrière le menu : recliquer sur son lien viderait la page pour tout recharger.
+    if (open && action === PLACES[currentPlace()] && !sessionStorage.getItem(LIVE_KEY)) return resume(event);
     burst(event);
     await hide(action === PLACES.messages);
     // Même sans menu ouvert : la page demandée ne doit pas être recouverte en arrivant.
@@ -266,9 +304,9 @@ function createHome(post, tools) {
 
   async function show(next = section) {
     if (!isBeta() || settings.isMini()) return;
-    if (onLive()) {
+    if (elsewhere()) {
       // Le menu s'ouvre sur le fil, et garde de quoi revenir au live.
-      sessionStorage.setItem(LIVE_KEY, location.pathname);
+      if (onLive()) sessionStorage.setItem(LIVE_KEY, location.pathname);
       sessionStorage.removeItem(OPEN_KEY);
       location.assign('/foryou');
       return;
@@ -302,16 +340,17 @@ function createHome(post, tools) {
     sessionStorage.removeItem(LIVE_KEY);
     clearInterval(refreshTimer);
     document.documentElement.classList.remove('ttr-home');
-    await tools.releaseInbox(keepDrawer);
     home.classList.add('away');
+    const closing = home;
     setTimeout(() => {
-      if (open) return;
+      if (open || closing !== home) return;
       home.hidden = true;
       // Un GIF caché continuerait d'occuper la mémoire et le processeur.
       sky.replaceChildren();
       center.replaceChildren();
     }, 520);
     mirror();
+    await tools.releaseInbox(keepDrawer);
   }
 
   /** Retour à la vidéo qui jouait avant d'ouvrir le menu. */
@@ -319,6 +358,7 @@ function createHome(post, tools) {
     burst(event);
     const live = sessionStorage.getItem(LIVE_KEY);
     await hide();
+    sessionStorage.removeItem(LIVE_KEY);
     if (live) return location.assign(live);
     const videos = held.filter((video) => video.isConnected);
     held = [];
@@ -388,7 +428,7 @@ function createHome(post, tools) {
     root.classList.toggle('ttr-no-chat', !liveOption('chat'));
     root.classList.toggle('ttr-no-gifts', !liveOption('gifts'));
     const nav = find('nav-discover-live');
-    for (let e = nav; e && !e.dataset.ttr; e = e.parentElement) {
+    for (let e = nav; e; e = e.parentElement) {
       if (!e.parentElement?.querySelector('.live-room-container')) continue;
       e.dataset.ttr = 'live-nav';
       break;
@@ -961,6 +1001,12 @@ function createHome(post, tools) {
     applyColors();
   }
 
+  function currentPlace() {
+    const path = location.pathname;
+    return { '/foryou': 'foryou', '/': 'foryou', '/following': 'following', '/friends': 'friends', '/explore': 'explore', '/messages': 'messages' }[path] ??
+      (user && path.toLowerCase() === `/@${user.id}`.toLowerCase() ? 'profile' : '');
+  }
+
   /** Accorde la barre, les pastilles et la page à la situation. Appelé plusieurs fois par seconde. */
   function mirror() {
     const beta = isBeta();
@@ -979,9 +1025,7 @@ function createHome(post, tools) {
     updateLive();
     placeDock();
     finishLater();
-    const path = location.pathname;
-    const here = { '/foryou': 'foryou', '/': 'foryou', '/following': 'following', '/friends': 'friends', '/explore': 'explore', '/messages': 'messages' }[path] ??
-      (user && path.toLowerCase() === `/@${user.id}`.toLowerCase() ? 'profile' : '');
+    const here = currentPlace();
     for (const e of dock.querySelectorAll('[data-place]')) e.setAttribute('aria-current', e.dataset.place === here);
     messageBadges.forEach((e) => setBadge(e, parseInt(find('dm-total-unread-count')?.textContent, 10) || 0));
     gears.forEach((e) => (e.hidden = !settings.isUpdateReady()));
@@ -1032,7 +1076,7 @@ function createHome(post, tools) {
       if (document.readyState === 'loading') return;
       lastInterface = 'beta';
       mirror();
-      if (!sessionStorage.getItem(OPEN_KEY) && !onLive() && !sessionStorage.getItem(AFTER_KEY)) show('home');
+      if (!sessionStorage.getItem(OPEN_KEY) && !elsewhere() && !sessionStorage.getItem(AFTER_KEY)) show('home');
     } else if (!beta) lastInterface = 'classic';
     mirror();
   }

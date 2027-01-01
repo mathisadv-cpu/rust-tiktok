@@ -38,38 +38,72 @@ function createGpu(gl) {
     }
   }
 
-  function texture(filter = gl.NEAREST) {
+  function texture(filter = gl.NEAREST, levels = 1) {
     const handle = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, handle);
     for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, filter);
     for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1);
     return handle;
   }
 
-  /** Une surface de dessin de `count` textures, dimensionnée au premier usage. */
-  function target(count = 1, { filter, format = gl.RGBA16F } = {}) {
-    return { textures: Array.from({ length: count }, () => texture(filter)), buffer: gl.createFramebuffer(), format, width: 0, height: 0 };
+  // Les surfaces pèsent lourd : on garde l'heure de leur dernier usage pour rendre celles qui dorment.
+  const targets = new Set();
+  const shared = new Map();
+
+  /** Une surface de dessin de `count` textures, créées au premier usage. */
+  function target(count = 1, { filter = gl.NEAREST, format = gl.RGBA16F, levels = false } = {}) {
+    return { textures: Array(count).fill(null), buffer: null, filter, format, levels, width: 0, height: 0, used: 0 };
+  }
+
+  /** Une surface de travail commune à tous ceux qui la demandent sous ce nom : son contenu ne dure pas. */
+  function share(name, count, options) {
+    if (!shared.has(name)) shared.set(name, target(count, options));
+    return shared.get(name);
   }
 
   function release(target) {
     target.textures.forEach((handle) => gl.deleteTexture(handle));
     gl.deleteFramebuffer(target.buffer);
+    target.textures.fill(null);
+    Object.assign(target, { buffer: null, width: 0, height: 0 });
+    targets.delete(target);
+  }
+
+  /** Rend la mémoire de ce qui n'a pas servi depuis `age` millisecondes. Vrai s'il y en avait. */
+  function sweep(age) {
+    const limit = performance.now() - age;
+    const idle = [...targets].filter(({ used }) => used < limit);
+    idle.forEach(release);
+    return idle.length > 0;
+  }
+
+  /**
+   * Une texture vide. Pas de `texStorage2D`, pourtant plus léger pour la carte graphique : le
+   * navigateur en garde une copie dans la RAM.
+   */
+  function storage(filter, format, width, height, levels) {
+    gl.activeTexture(gl.TEXTURE0);
+    const handle = texture(filter, levels);
+    gl.texImage2D(gl.TEXTURE_2D, 0, format, width, height, 0, gl.RGBA, format === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT, null);
+    return handle;
   }
 
   function resize(target, width, height) {
+    target.used = performance.now();
     if (target.width === width && target.height === height) return;
-    gl.activeTexture(gl.TEXTURE0);
+    release(target);
+    target.buffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.buffer);
-    const slots = target.textures.map((handle, i) => {
+    const levels = target.levels ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
+    gl.drawBuffers(target.textures.map((_, i) => {
       const slot = gl.COLOR_ATTACHMENT0 + i;
-      gl.bindTexture(gl.TEXTURE_2D, handle);
-      const bytes = target.format === gl.RGBA8;
-      gl.texImage2D(gl.TEXTURE_2D, 0, target.format, width, height, 0, gl.RGBA, bytes ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT, null);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, slot, gl.TEXTURE_2D, handle, 0);
+      target.textures[i] = storage(target.filter, target.format, width, height, levels);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, slot, gl.TEXTURE_2D, target.textures[i], 0);
       return slot;
-    });
-    gl.drawBuffers(slots);
+    }));
     Object.assign(target, { width, height });
+    targets.add(target);
   }
 
   /** Des constantes trop nombreuses pour de simples uniforms, à passer sous le nom de leur bloc. */
@@ -102,5 +136,5 @@ function createGpu(gl) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  return { gl, compile, isReady, texture, target, release, block, draw };
+  return { gl, compile, isReady, texture, target, share, release, sweep, block, draw };
 }

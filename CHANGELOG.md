@@ -3,6 +3,13 @@
 Ce fichier alimente le pop-up affiché après une mise à jour (`src/news.rs`) et les notes de version sur GitHub.
 Une ligne par nouveauté, sous la forme `- **Titre** : explication`.
 
+## 2.1.1
+
+- **Moins de mémoire vidéo** : environ 30 % de moins pendant une vidéo avec le nettoyage Ultra, et moitié moins derrière le menu d'accueil. L'image reste la même.
+- **Mémoire rendue au repos** : en pause, derrière le menu ou fenêtre réduite, l'app libère ce qui ne sert plus et le reprend dès que la vidéo repart.
+- **Passages entre lives, Pour toi et menu** : plus d'écran noir en revenant au fil depuis le menu, et une page restée vide se recharge toute seule.
+- **Page des lives** : l'aperçu n'affiche plus une deuxième image par-dessus la première, et la barre de la nouvelle interface y remplace le menu de TikTok.
+
 ## 2.1.0
 
 - **Lives refaits dans la nouvelle interface** : l'image prend toute la largeur, avec une lumière d'ambiance tirée du direct et un chat en verre.

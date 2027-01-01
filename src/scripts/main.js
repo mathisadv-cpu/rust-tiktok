@@ -122,7 +122,8 @@
     contentType: settings.get('aiContent') ?? 'auto',
     multi: !!settings.get('aiMulti'),
     relief: (settings.get('localContrast') ?? 0) / 100,
-    enabled: !!settings.get('enhance'),
+    // Derrière le menu d'accueil, la vidéo ne se voit pas.
+    enabled: !!settings.get('enhance') && !home.isOpen(),
     sharpness: (settings.get('sharpness') ?? 0) * 0.0024,
     vivid: settings.get('vividColors') ? 0.3 : 0,
     ai: settings.get('aiUpscale') ?? 'off',
@@ -185,12 +186,19 @@
   async function releaseInbox(keep) {
     if (!holding) return;
     holding = false;
+    const since = Date.now() - heldSince;
     heldSince = 0;
-    if (!keep && find('dm-new-conversation-list')) {
-      find('nav-messages')?.click();
-      await waitFor(() => !document.querySelector(OPEN_DRAWER), 400);
+    const root = document.documentElement.classList;
+    if (!keep) {
+      // Ouverte à l'instant, la liste peut ne pas être arrivée : elle surgirait sur la page suivante.
+      if (!find('dm-new-conversation-list') && since < 4000) await waitFor(() => find('dm-new-conversation-list'), 1200);
+      if (holding) return; // Le menu a été rouvert entre-temps.
+      if (find('dm-new-conversation-list')) {
+        find('nav-messages')?.click();
+        await waitFor(() => !document.querySelector(OPEN_DRAWER), 400);
+      }
     }
-    document.documentElement.classList.remove('ttr-peek');
+    if (!holding) root.remove('ttr-peek');
   }
 
   function inbox() {
@@ -438,10 +446,13 @@
 
   /** Le menu est l'ancêtre fixe de son bouton Messages. */
   function findNav() {
-    const button = find('nav-messages') ?? find('nav-foryou') ?? find('nav-explore');
-    if (nav?.isConnected && nav.contains(button)) return nav;
-    nav = button;
-    while (nav && getComputedStyle(nav).position !== 'fixed') nav = nav.parentElement;
+    const button = find('nav-messages') ?? find('nav-foryou') ?? find('nav-explore') ??
+      // La page générale des lives a son propre menu ; celui d'un live est géré par home.js.
+      (settings.get('interface') === 'beta' && !document.querySelector('.live-room-container') ? find('nav-discover-live') : null);
+    if (!(button && nav?.isConnected && nav.contains(button))) {
+      nav = button;
+      while (nav && getComputedStyle(nav).position !== 'fixed') nav = nav.parentElement;
+    }
     if (nav) {
       nav.dataset.ttr = 'nav';
       if (nav.parentElement) nav.parentElement.dataset.ttr = 'nav-space';
