@@ -6,6 +6,7 @@ mod history;
 mod links;
 mod news;
 mod notify;
+mod persona;
 mod platform;
 mod settings;
 mod update;
@@ -56,6 +57,8 @@ const PAGE_SCRIPT: &str = concat!(
     include_str!("scripts/motion.js"),
     include_str!("scripts/panel.js"),
     include_str!("scripts/view.js"),
+    include_str!("scripts/homestyle.js"),
+    include_str!("scripts/home.js"),
     include_str!("scripts/main.js"),
     "})();"
 );
@@ -109,6 +112,10 @@ enum PageMessage {
     ForgetHistory { id: Option<String> },
     SavePicture { name: String, data: String },
     OpenPictures,
+    /// Demande le profil personnel du compte ouvert.
+    Persona,
+    SavePersona { persona: persona::Persona },
+    SetPersonaMedia(persona::Media),
     SwitchAccount { id: String },
     AddAccount,
     RemoveAccount { id: String },
@@ -403,6 +410,7 @@ fn run(
     let navigation = Rc::new(Cell::new(0));
     let mut accounts = accounts::Accounts::load(&data_dir);
     let mut history = history::History::open(&accounts.directory());
+    let mut persona = persona::Store::open(&accounts.directory());
     let backdrop_file = data_dir.join("backdrop.txt");
     let news_file = data_dir.join("version.txt");
     let mut news = news::News::load(&news_file, data_dir.join("webview").exists());
@@ -621,6 +629,22 @@ fn run(
                             platform::open_in_browser(&directory.to_string_lossy());
                         }
                     }
+                    AppEvent::Page(PageMessage::Persona) => {
+                        call_page(&webview, "setPersona", &persona.load());
+                        for media in persona.media() {
+                            call_page(&webview, "setPersonaMedia", &media);
+                        }
+                    }
+                    AppEvent::Page(PageMessage::SavePersona { persona: new }) => {
+                        if let Err(error) = persona.save(new) {
+                            platform::show_error(&format!("Impossible d'enregistrer ton profil :\n{error}"));
+                        }
+                    }
+                    AppEvent::Page(PageMessage::SetPersonaMedia(media)) => {
+                        if let Err(error) = persona.set_media(&media) {
+                            platform::show_error(&format!("Impossible d'enregistrer l'image :\n{error}"));
+                        }
+                    }
                     AppEvent::Page(PageMessage::SwitchAccount { id }) => account_changed = accounts.switch(&id),
                     AppEvent::Page(PageMessage::AddAccount) => account_changed = accounts.add(),
                     AppEvent::Page(PageMessage::RemoveAccount { id }) => refresh = accounts.remove(&id),
@@ -646,6 +670,7 @@ fn run(
 
                 if account_changed {
                     history = history::History::open(&accounts.directory());
+                    persona = persona::Store::open(&accounts.directory());
                     unread = 0;
                     rebuild = true;
                 }

@@ -28,6 +28,10 @@ impl StartPage {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub auto_update: bool,
+    /// `classic` ou `beta`, la nouvelle interface avec son menu d'accueil.
+    pub interface: String,
+    /// Flous et animations de la nouvelle interface.
+    pub home_effects: bool,
     pub autostart: bool,
     pub start_page: StartPage,
     pub always_on_top: bool,
@@ -98,6 +102,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             auto_update: true,
+            interface: "classic".into(),
+            home_effects: true,
             autostart: false,
             start_page: StartPage::Foryou,
             always_on_top: false,

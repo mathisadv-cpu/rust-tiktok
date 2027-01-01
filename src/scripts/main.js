@@ -162,7 +162,58 @@
 
   const panel = createCommentPanel(() => !!settings.get('hideComments'), (hidden) => settings.set('hideComments', hidden));
 
-  const css = `${panel.css}${view.css}
+  // --- Nouvelle interface ----------------------------------------------------------------
+
+  let holding = false;
+  let heldSince = 0;
+
+  /** Garde la liste des messages ouverte mais invisible, tant que le menu d'accueil la montre. */
+  function holdInbox() {
+    if (find('dm-new-conversation-list')) {
+      if (!holding) document.documentElement.classList.add('ttr-peek');
+      holding = true;
+      return;
+    }
+    // Un clic au plus toutes les 5 secondes : la liste met du temps à arriver.
+    if (busy || Date.now() - heldSince < 5000 || !find('nav-messages') || document.querySelector(OPEN_DRAWER)) return;
+    heldSince = Date.now();
+    holding = true;
+    document.documentElement.classList.add('ttr-peek');
+    find('nav-messages').click();
+  }
+
+  async function releaseInbox(keep) {
+    if (!holding) return;
+    holding = false;
+    heldSince = 0;
+    if (!keep && find('dm-new-conversation-list')) {
+      find('nav-messages')?.click();
+      await waitFor(() => !document.querySelector(OPEN_DRAWER), 400);
+    }
+    document.documentElement.classList.remove('ttr-peek');
+  }
+
+  function inbox() {
+    return [...document.querySelectorAll('[data-e2e="dm-new-conversation-item"]')].map((item) => {
+      const line = find('dm-new-conversation-nickname', item)?.nextElementSibling;
+      const avatar = item.querySelector('img')?.src ?? '';
+      return {
+        name: text(find('dm-new-conversation-nickname', item)),
+        preview: text(line?.querySelector('p')) || text(line),
+        time: text(line?.querySelector(':scope > span:last-child')),
+        unread: parseInt(text(find('dm-new-conversation-unread', item)), 10) || 0,
+        avatar: avatar.startsWith('https://') ? avatar : '',
+      };
+    }).filter((item) => item.name);
+  }
+
+  const home = createHome(post, {
+    settings, theme, find, inbox, holdInbox, releaseInbox, preparePicture, toBase64,
+    openChat: openConversation,
+    toggleDrawer: () => find('dm-new-conversation-list') || toggleChat(),
+  });
+
+  const css = `${panel.css}${view.css}${home.css}
     .ttr-stack { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483647;
       display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 24px)); pointer-events: none; }
     .ttr-banner { pointer-events: auto; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
@@ -302,11 +353,15 @@
       setState(state) {
         theme.apply(state.settings);
         settings.setState(state);
+        home.update();
+        home.colorsChanged();
         localStorage.setItem(EARLY_KEY, JSON.stringify(Object.fromEntries(EARLY.map((key) => [key, state.settings[key]]))));
         panel.update(!!state.mini);
         renderer.update();
       },
       setBackdrop: theme.setPicture,
+      setPersona: home.setPersona,
+      setPersonaMedia: home.setPersonaMedia,
       cacheCleared: settings.cacheCleared,
       historyPage: past.receive,
       pictureSaved,
@@ -327,6 +382,12 @@
       // Les raccourcis de TikTok ne doivent pas agir derrière le panneau.
       e.stopImmediatePropagation();
       return;
+    } else if (ctrl && key === 'b') action = home.toggle;
+    else if (home.isOpen()) {
+      // De même derrière le menu d'accueil.
+      e.stopImmediatePropagation();
+      if (e.key !== 'Escape') return;
+      action = home.escape;
     } else if (ctrl && key === 'h') action = () => settings.set('cleanMode', !settings.get('cleanMode'));
     else if (ctrl && key === 'j') action = toggleEnhance;
     else if (ctrl && key === 'd') action = () => post({ type: 'mini' });
@@ -357,8 +418,9 @@
 
   function updateCover() {
     const page = settings.get('profileCover') && /^\/@[^/]+\/?$/.test(location.pathname) ? find('user-page') : null;
-    const src = page ? (find('user-avatar', page)?.querySelector('img')?.src ?? '') : '';
-    const next = src.startsWith('https://') ? src : '';
+    const own = page ? home.ownCover() : '';
+    const src = own ? '' : page ? (find('user-avatar', page)?.querySelector('img')?.src ?? '') : '';
+    const next = own || (src.startsWith('https://') ? src : '');
     if (next === cover) return;
     cover = next;
     addStyles();
@@ -472,6 +534,7 @@
   }, true);
 
   setInterval(() => {
+    home.update();
     updateCover();
     updateLayout();
     panel.update(settings.isMini());

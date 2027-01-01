@@ -6,6 +6,10 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
       ['update'],
       ['news'],
     ]],
+    ['Interface', [
+      ['interface', 'Interface', 'La nouvelle est en bêta : elle s’ouvre sur un menu avec tes amis, tes messages et les lives.', { classic: 'Classique', beta: 'Nouvelle (bêta)' }],
+      ['homeEffects', 'Animations et flous de la nouvelle interface', 'À couper si ton PC a du mal à suivre.'],
+    ]],
     ['Comptes', [
       ['accounts'],
     ]],
@@ -76,7 +80,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
       ['cache'],
     ]],
   ];
-  const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['Ctrl + H', 'Mode épuré'],
+  const SHORTCUTS = [['Ctrl + ,', 'Paramètres'], ['Ctrl + B', 'Menu (bêta)'], ['Ctrl + M', 'Messages'], ['Ctrl + E', 'Commentaires'], ['Ctrl + H', 'Mode épuré'],
     ['Ctrl + O', 'Tourner la vidéo'], ['Ctrl + L', 'Remplir l’écran'], ['Ctrl + S', 'Capturer l’image'], ['Ctrl + Y', 'Historique'],
     ['Ctrl + D', 'Mini-fenêtre'], ['Ctrl + J', 'Comparer le rendu'], ['F11', 'Plein écran']];
 
@@ -126,6 +130,19 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     .gear:hover, .gear:focus-visible { opacity: 1; background: var(--hover); }
     .gear[hidden] { display: none; }
     .gear.quiet:not(:hover, :focus-visible) { opacity: .35; }
+    .beta-button { left: 104px; display: flex; align-items: center; gap: 6px; width: auto; padding: 0 14px 0 10px; border-radius: 18px; font-size: 13px; font-weight: 600; opacity: 1;
+      box-shadow: -1.5px -1px 0 #25f4ee, 1.5px 1px 0 #fe2c55; transition: transform .2s; }
+    .beta-button:hover { transform: translateY(-2px); }
+    @media (max-width: 1100px) { .beta-button { left: 16px; bottom: 144px; width: 36px; padding: 8px; font-size: 0; gap: 0; } }
+    :host(.beta) dialog { border-radius: 26px; background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(36px) saturate(1.5);
+      box-shadow: 0 30px 90px rgba(0,0,0,.55), inset 0 0 0 1px var(--hover); }
+    :host(.beta) dialog[open] { animation: open .4s cubic-bezier(.2, 1.1, .3, 1); }
+    :host(.beta) dialog::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(10px); animation: fade .3s; }
+    :host(.beta) :is(select, button.action) { border-radius: 999px; }
+    :host(.plain) dialog, :host(.plain) dialog::backdrop { backdrop-filter: none; animation: none !important; }
+    :host(.plain) dialog { background: var(--bg); }
+    @keyframes open { from { opacity: 0; transform: translateY(24px) scale(.95); } }
+    @keyframes fade { from { opacity: 0; } }
     .restore { left: auto; bottom: auto; top: 14px; right: 14px; width: 48px; height: 48px; padding: 12px; }
     .restore svg { width: 24px; height: 24px; }
     .gear.dot::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px;
@@ -144,6 +161,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     dialog::backdrop { background: rgba(0,0,0,.6); }
     header { display: flex; align-items: center; justify-content: space-between; padding: 16px 12px 10px 24px; }
     h2 { margin: 0; font-size: 20px; font-weight: 600; }
+    main:focus-visible { outline: none; }
     main { padding: 0 24px 22px; overflow-y: auto; scrollbar-color: var(--off) transparent; }
     h3 { margin: 20px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 48px; padding: 7px 0; }
@@ -200,7 +218,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
   `;
 
   let state = null;
-  let host, dialog, pastDialog, pastButton, gear, restore, updateText, updateButton, cacheText, cacheButton;
+  let host, dialog, pastDialog, pastButton, betaButton, gear, restore, updateText, updateButton, cacheText, cacheButton;
   let statusText, news, newsTitle, newsBody;
   let updateBar, updateBarText;
   // Une nouvelle recherche, même ratée, ne doit pas faire disparaître une version déjà prête.
@@ -463,6 +481,11 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     pastButton.setAttribute('aria-label', 'Vidéos déjà vues');
     pastButton.onclick = openPast;
 
+    betaButton = element('button', { type: 'button', className: 'gear beta-button', title: 'Essayer la nouvelle interface (bêta)' },
+      icon('M11 2.5 13.2 9l6.5 2.2-6.5 2.2L11 20l-2.2-6.6-6.5-2.2L8.8 9zM19 2l.9 2.6 2.6.9-2.6.9L19 9l-.9-2.6-2.6-.9 2.6-.9z'), 'Bêta');
+    betaButton.setAttribute('aria-label', 'Essayer la nouvelle interface (bêta)');
+    betaButton.onclick = () => change('interface', 'beta');
+
     restore = element('button', { type: 'button', className: 'gear restore', title: 'Agrandir (Ctrl+D)' },
       icon('M4 4h7v2H7.4l4.3 4.3-1.4 1.4L6 7.4V11H4zM20 20h-7v-2h3.6l-4.3-4.3 1.4-1.4 4.3 4.3V13h2z'));
     restore.setAttribute('aria-label', 'Agrandir la fenêtre');
@@ -507,7 +530,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     updateBar = element('div', { className: 'update', hidden: true }, updateBarText = element('b'), restart, later);
     updateBar.setAttribute('role', 'status');
     pastDialog = past.build({ element, icon, CROSS }, buildClose());
-    shadow.append(gear, pastButton, restore, updateBar, dialog, news, pastDialog);
+    shadow.append(gear, pastButton, betaButton, restore, updateBar, dialog, news, pastDialog);
     return root;
   }
 
@@ -545,9 +568,15 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     updateButton.classList.toggle('primary', update === 'ready');
     gear.classList.toggle('dot', update === 'ready');
     const fullscreen = state.fullscreen || !!document.fullscreenElement;
-    gear.hidden = fullscreen || state.mini;
+    const beta = state.settings.interface === 'beta';
+    host.classList.toggle('beta', beta);
+    host.classList.toggle('plain', !state.settings.homeEffects);
+    lines.homeEffects.hidden = !beta;
+    // La nouvelle interface a ses propres boutons.
+    gear.hidden = fullscreen || state.mini || beta;
+    betaButton.hidden = gear.hidden;
     pastButton.hidden = gear.hidden || !state.settings.history;
-    for (const button of [gear, pastButton]) button.classList.toggle('quiet', state.settings.cleanMode);
+    for (const button of [gear, pastButton, betaButton]) button.classList.toggle('quiet', state.settings.cleanMode);
     restore.hidden = fullscreen || !state.mini;
     if (update === 'ready') readyVersion = version;
     updateBar.hidden = readyVersion === postponed || fullscreen || state.mini;
@@ -601,6 +630,7 @@ function createSettingsPanel(post, getVideo, theme, testCard, past) {
     isOpen: () => !!(dialog?.open || news?.open || pastDialog?.open),
     get: (key) => state?.settings[key],
     set: (key, value) => state && change(key, value),
+    isUpdateReady: () => state?.update.state === 'ready',
     isMini: () => !!state?.mini,
     isFullscreen: () => !!state?.fullscreen || !!document.fullscreenElement,
     setState(next) {

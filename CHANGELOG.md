@@ -3,6 +3,16 @@
 Ce fichier alimente le pop-up affiché après une mise à jour (`src/news.rs`) et les notes de version sur GitHub.
 Une ligne par nouveauté, sous la forme `- **Titre** : explication`.
 
+## 2.0.0
+
+- **Nouvelle interface, en bêta** : l'app s'ouvre sur un vrai menu, avec tes messages à gauche, les lives à droite, et tes stories, tes amis et des vidéos à regarder au milieu. Clique sur « Bêta » en bas à gauche pour l'essayer.
+- **L'interface classique reste là** : elle est gardée d'office, et un bouton en bas à gauche du menu y revient à tout moment.
+- **Menu Amis** : leurs stories, leurs dernières vidéos et la liste de tes amis, avec une recherche et un accès direct à leur profil ou à votre conversation.
+- **Mon espace** : un nom, une phrase, un cadre animé, des couleurs, et un GIF ou une vidéo en photo, en bannière ou derrière tout le menu. Tout reste sur ton PC, personne d'autre ne le voit.
+- **Tes listes au même endroit** : tes vidéos, republications, favoris et J'aime s'ouvrent depuis « Mon espace ».
+- **Barre flottante** : pendant les vidéos, elle remplace le menu de TikTok. Ctrl + B ouvre et ferme le menu d'accueil.
+- **Paramètres redessinés** : dans la nouvelle interface, ils s'ouvrent depuis le menu, avec un effet de verre flouté. Les animations se coupent si ton PC a du mal à suivre.
+
 ## 1.9.1
 
 - **Nouveau nom** : TikTok Rust s'appelle maintenant Rust TikTok. Tes comptes, tes réglages et ton historique sont gardés. Les raccourcis du bureau et du menu Démarrer changent de nom tout seuls.
