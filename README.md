@@ -15,6 +15,7 @@ Il faut Windows 10 (1809 ou plus récent) ou Windows 11, en 64 bits. L'installat
 ## Fonctions
 
 - Deux interfaces au choix : celle de TikTok, ou une nouvelle en bêta avec menu d'accueil, amis, lives, messages, listes du compte et barre flottante (Ctrl + B)
+- Lives de la nouvelle interface : image sur toute la largeur, lumière d'ambiance, chat et cadeaux masquables, liste des lives au bord gauche
 - Profil personnel dans la nouvelle interface : nom, phrase, couleurs, cadre animé, GIF ou vidéo en photo, bannière et fond, gardés sur le PC
 - Meilleure version de chaque vidéo choisie d'office (1080p quand elle existe)
 - Rendu haute précision par la carte graphique : netteté adaptative, dégradés sans bandes, couleurs inchangées

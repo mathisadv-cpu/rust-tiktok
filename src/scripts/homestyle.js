@@ -232,6 +232,23 @@ const HOME_CSS = `
   .dock { position: fixed; left: 12px; top: 50%; z-index: 2147482000; display: flex; flex-direction: column; gap: 4px; padding: 7px; border-radius: 30px; color: var(--text);
     transform: translateY(-50%); transition: transform .5s cubic-bezier(.3, 1.3, .5, 1), opacity .3s; }
   .dock.away { transform: translate(-90px, -50%); opacity: 0; pointer-events: none; }
+  /* Là où TikTok ne laisse pas de place à la barre, elle attend au bord gauche. */
+  .edge { position: fixed; left: 0; top: 0; bottom: 0; width: 18px; z-index: 2147481999; }
+  .edge::after { content: ""; position: absolute; left: 5px; top: 50%; width: 4px; height: 76px; margin-top: -38px; border-radius: 4px; background: linear-gradient(var(--a), var(--b)); opacity: .75; transition: opacity .3s, transform .3s; }
+  .edge.out::after { opacity: 0; transform: translateX(-14px); }
+  .rooms { position: fixed; left: 84px; top: 50%; z-index: 2147482000; display: flex; flex-direction: column; width: 290px; max-height: min(620px, 82vh); padding: 14px 8px 8px; border-radius: 26px; color: var(--text);
+    transform: translateY(-50%); transition: transform .55s cubic-bezier(.3, 1.2, .5, 1) .05s, opacity .3s; }
+  .rooms.away { transform: translate(-400px, -50%); opacity: 0; pointer-events: none; }
+  .rooms h2 { display: flex; align-items: center; gap: 10px; margin: 0 10px 10px; font-size: 16px; color: var(--ink); }
+  .rooms .list { overflow-y: auto; }
+  .livebar { position: fixed; top: 20px; left: calc(50% - var(--chat, 0px) / 2); z-index: 2147481000; display: flex; gap: 4px; padding: 5px; border-radius: 26px; color: var(--text);
+    transform: translateX(-50%); transition: transform .45s cubic-bezier(.3, 1.3, .5, 1), opacity .25s, left .35s; }
+  .livebar.away { transform: translate(-50%, -80px); opacity: 0; pointer-events: none; }
+  .livebar button { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 15px; border: 0; border-radius: 20px; background: transparent; color: inherit; font: 600 13px var(--font); cursor: pointer; transition: background .2s, transform .2s; }
+  .livebar button:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); transform: translateY(-1px); }
+  .livebar button[aria-pressed="false"] { opacity: .55; }
+  .livebar svg { width: 18px; height: 18px; fill: currentColor; }
+  @media (max-width: 1250px) { .livebar button { padding: 0 10px; font-size: 0; gap: 0; } }
   .dock .round { width: 46px; height: 46px; }
   .dock .round[aria-current="true"] { background: linear-gradient(135deg, var(--a), color-mix(in srgb, var(--a) 55%, var(--b))); color: #fff; }
   .dock .round::after { content: attr(aria-label); position: absolute; left: 58px; padding: 6px 12px; border-radius: 10px; background: #18181b; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap;
@@ -272,5 +289,37 @@ const HOME_PAGE_CSS = `
   html.ttr-beta.ttr-home body > * { visibility: hidden !important; }
   html.ttr-beta.ttr-home body > .ttr-stack { visibility: visible !important; }
   html.ttr-home { overflow: hidden !important; }
+
+  /* --- Lives --- */
+  html.ttr-live { background: var(--ttr-live-bg, #08080c) !important; }
+  html.ttr-live body, html.ttr-live #tiktok-live-main-container-id > div { background: transparent !important; }
+  html.ttr-live [data-ttr="live-nav"] { display: none !important; }
+  html.ttr-live .live-room-container { width: 100% !important; }
+  html.ttr-live #tiktok-live-main-container-id [class*="min-w-[960px]"] { min-width: 0 !important; }
+  html.ttr-live .ttr-ambient { position: fixed; z-index: -1; left: 50%; top: 50%; width: 96px; height: 54px; margin: -27px 0 0 -48px; pointer-events: none;
+    filter: blur(7px) saturate(1.5) brightness(.55); transform: scale(calc(max(100vw / 84px, 100vh / 44px))); }
+  html:not(.ttr-live) .ttr-ambient { display: none; }
+  html.ttr-live [data-e2e="live-room-content"], html.ttr-live [data-e2e="player-area"] .bg-UIPageFlat2 { background: transparent !important; }
+  html.ttr-live [data-e2e="player-area"] { border-radius: 26px !important; background: rgba(0, 0, 0, .28) !important; box-shadow: 0 24px 70px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(255, 255, 255, .07);
+    animation: ttr-live-in .7s cubic-bezier(.2, .9, .3, 1) both; }
+  html.ttr-live [data-e2e="public-screen-container"] { border-radius: 26px !important; background: var(--ttr-live-glass, rgba(18, 18, 24, .6)) !important; box-shadow: 0 24px 70px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(255, 255, 255, .08);
+    transition: margin-right .45s cubic-bezier(.3, .9, .3, 1), opacity .3s; animation: ttr-chat-in .7s .1s cubic-bezier(.2, .9, .3, 1) backwards; }
+  html.ttr-live [data-e2e="public-screen-container"] .bg-UIPageFlat2 { background: transparent !important; }
+  /* Dégradés prévus pour un fond uni. */
+  html.ttr-live [data-e2e="live-chat-container"] :is(.pointer-events-none.h-40, [class*="w-[92px]"] > .w-56) { display: none !important; }
+  html.ttr-live [data-e2e="live-chat-container"] [class*="w-[92px]"] > :not(.w-56) { border-radius: 50%; background: var(--ttr-live-glass) !important; }
+  html.ttr-live [data-e2e="chat-message"] { border-radius: 14px; transition: background .2s; }
+  html.ttr-live [data-e2e="chat-message"]:hover { background: rgba(127, 127, 127, .16); }
+  html.ttr-live.ttr-no-chat [data-e2e="public-screen-container"] { margin-right: calc(-1 * var(--ttr-chat, 315px)) !important; opacity: 0; pointer-events: none; }
+  html.ttr-live.ttr-no-chat .live-room-container { overflow: hidden; }
+  html.ttr-live.ttr-no-chat [data-e2e="live-content-container"] { flex: 0 0 100% !important; width: 100% !important; max-width: none !important; }
+  html.ttr-live [data-e2e="live-second-screen-container"] [class*="h-[100px]"] { display: none !important; }
+  html.ttr-live.ttr-no-gifts :is([data-e2e="gift-container"], [data-e2e="gift-tray"], [data-e2e="gift-horizontal-list"]),
+  html.ttr-live.ttr-no-gifts [data-e2e="player-area"] > :not([data-e2e="live-room-content"]):has([data-e2e^="gift-"]) { display: none !important; }
+  @keyframes ttr-live-in { from { opacity: 0; transform: scale(.97); } }
+  @keyframes ttr-chat-in { from { opacity: 0; transform: translateX(40px); } }
+  html.ttr-live.ttr-calm [data-e2e] { animation: none !important; transition: none !important; }
+  @media (prefers-reduced-motion: reduce) { html.ttr-live [data-e2e] { animation: none !important; transition: none !important; } }
+
   html.ttr-own-cover [data-e2e="user-page"]::before { filter: none !important; top: 0 !important; left: 0 !important; right: 0 !important; height: 290px !important; clip-path: none !important; }
 `;

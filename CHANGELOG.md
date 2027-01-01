@@ -3,6 +3,13 @@
 Ce fichier alimente le pop-up affiché après une mise à jour (`src/news.rs`) et les notes de version sur GitHub.
 Une ligne par nouveauté, sous la forme `- **Titre** : explication`.
 
+## 2.1.0
+
+- **Lives refaits dans la nouvelle interface** : l'image prend toute la largeur, avec une lumière d'ambiance tirée du direct et un chat en verre.
+- **Chat et cadeaux à la demande** : bouge la souris, et des boutons en haut du live les masquent ou les remettent. Ton choix est gardé pour les suivants.
+- **Barre au bord gauche** : pendant un live, elle ne couvre plus rien. Amène la souris au bord gauche pour l'afficher, avec la liste des lives en cours pour passer de l'un à l'autre.
+- **Retour au live** : si tu ouvres le menu pendant un live, un bouton t'y ramène.
+
 ## 2.0.0
 
 - **Nouvelle interface, en bêta** : l'app s'ouvre sur un vrai menu, avec tes messages à gauche, les lives à droite, et tes stories, tes amis et des vidéos à regarder au milieu. Clique sur « Bêta » en bas à gauche pour l'essayer.

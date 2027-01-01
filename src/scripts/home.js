@@ -105,6 +105,7 @@ const HOME_ICONS = {
   settings: 'M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.7a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.4a.5.5 0 0 0 .1.7L4.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.7l2 3.4c.1.2.4.3.6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.7c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.4a.5.5 0 0 0-.1-.7zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z',
   search: 'M10.5 3a7.5 7.5 0 1 0 4.6 13.4l4.7 4.7 1.4-1.4-4.7-4.7A7.5 7.5 0 0 0 10.5 3zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z',
   plus: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 5v4h4v2h-4v4h-2v-4H7v-2h4V7z',
+  gift: 'M20 7h-2.2A3.2 3.2 0 0 0 12 4.3 3.2 3.2 0 0 0 6.2 7H4a2 2 0 0 0-2 2v3h9V9h2v3h9V9a2 2 0 0 0-2-2zM9 7a1.2 1.2 0 1 1 1.2-1.2V7zm6 0h-1.2V5.8A1.2 1.2 0 1 1 15 7zM3 14v5a2 2 0 0 0 2 2h6v-7zm10 0v7h6a2 2 0 0 0 2-2v-5z',
   swap: 'M7 4 2.5 8.5 7 13v-3.5h9v-2H7zm10 7v3.5H8v2h9V20l4.5-4.5z',
 };
 
@@ -116,9 +117,12 @@ function createHome(post, tools) {
   const { settings, theme, find } = tools;
   const data = createTikTokData();
   const OPEN_KEY = 'ttr-home-closed';
+  const AFTER_KEY = 'ttr-after';
+  const LIVE_KEY = 'ttr-live';
   const SLOTS = { avatar: null, banner: null, background: null };
   const MAX_FILE = 15 * 1024 * 1024;
 
+  let edge, rooms, livebar, backLabel;
   let host, home, sky, stage, center, tabs, mark, dock, left, right, bells = [], messageBadges = [], gears = [];
   let user = null;
   let open = false;
@@ -199,7 +203,8 @@ function createHome(post, tools) {
   /** Change de page sans la recharger, comme un clic sur un lien de TikTok. */
   function visit(path) {
     // Sans compte, TikTok répond à ce raccourci par une vérification : on charge la page normalement.
-    if (!user) return location.assign(path);
+    // Les lives sont une autre application de TikTok, qui ne connaît pas les pages du fil.
+    if (!user || onLive()) return location.assign(path);
     history.pushState({ key: 'ttr', idx: (history.state?.idx ?? 0) + 1 }, '', path);
     dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
   }
@@ -217,6 +222,20 @@ function createHome(post, tools) {
     const target = find(`nav-${key}`);
     if (target) (target.closest('a, button') ?? target).click();
     else if (path) visit(path);
+    else later(key);
+  }
+
+  /** Ouvre un panneau du menu de TikTok depuis une page qui ne l'a pas : on passe par le fil. */
+  function later(key) {
+    sessionStorage.setItem(AFTER_KEY, key);
+    location.assign('/foryou');
+  }
+
+  function finishLater() {
+    const key = sessionStorage.getItem(AFTER_KEY);
+    if (!key || onLive() || !find(`nav-${key}`)) return;
+    sessionStorage.removeItem(AFTER_KEY);
+    PLACES[key]?.();
   }
 
   const PLACES = {
@@ -226,7 +245,7 @@ function createHome(post, tools) {
     explore: () => clickNav('explore', '/explore'),
     upload: () => clickNav('upload', '/tiktokstudio/upload'),
     activity: () => clickNav('activity'),
-    messages: () => tools.toggleDrawer(true),
+    messages: () => (find('nav-messages') ? tools.toggleDrawer(true) : later('messages')),
     profile: () => (user ? visit(`/@${user.id}`) : login()),
   };
 
@@ -239,12 +258,21 @@ function createHome(post, tools) {
   async function go(action, event) {
     burst(event);
     await hide(action === PLACES.messages);
+    // Même sans menu ouvert : la page demandée ne doit pas être recouverte en arrivant.
+    sessionStorage.setItem(OPEN_KEY, '1');
     action();
     mirror();
   }
 
   async function show(next = section) {
     if (!isBeta() || settings.isMini()) return;
+    if (onLive()) {
+      // Le menu s'ouvre sur le fil, et garde de quoi revenir au live.
+      sessionStorage.setItem(LIVE_KEY, location.pathname);
+      sessionStorage.removeItem(OPEN_KEY);
+      location.assign('/foryou');
+      return;
+    }
     build();
     sessionStorage.removeItem(OPEN_KEY);
     if (!open) {
@@ -256,6 +284,7 @@ function createHome(post, tools) {
       home.getBoundingClientRect();
       home.classList.remove('coming', 'away');
       renderSky();
+      backLabel.textContent = sessionStorage.getItem(LIVE_KEY) ? 'Reprendre le live' : 'Reprendre la vidéo';
       // La page n'est masquée qu'une fois recouverte : elle ne coûte alors plus rien à dessiner.
       setTimeout(() => open && document.documentElement.classList.add('ttr-home'), 420);
       clearInterval(refreshTimer);
@@ -270,6 +299,7 @@ function createHome(post, tools) {
     if (!open) return;
     open = false;
     sessionStorage.setItem(OPEN_KEY, '1');
+    sessionStorage.removeItem(LIVE_KEY);
     clearInterval(refreshTimer);
     document.documentElement.classList.remove('ttr-home');
     await tools.releaseInbox(keepDrawer);
@@ -287,7 +317,9 @@ function createHome(post, tools) {
   /** Retour à la vidéo qui jouait avant d'ouvrir le menu. */
   async function resume(event) {
     burst(event);
+    const live = sessionStorage.getItem(LIVE_KEY);
     await hide();
+    if (live) return location.assign(live);
     const videos = held.filter((video) => video.isConnected);
     held = [];
     const middle = [...document.querySelectorAll('video')].find((video) => {
@@ -296,6 +328,108 @@ function createHome(post, tools) {
     });
     for (const video of videos.length ? videos : [middle]) video?.play().catch(() => {});
   }
+
+  // --- Lives ---------------------------------------------------------------------------------
+
+  const onLive = () => /^\/@[^/]+\/live\/?$/.test(location.pathname);
+  const liveOption = (key) => localStorage.getItem(`ttr-live-${key}`) !== '0';
+  let ambient = null;
+  let moved = 0;
+  let edgeUntil = 0;
+  let shownRooms = '';
+
+  addEventListener('pointermove', ({ clientX }) => {
+    moved = Date.now();
+    if (!host) return;
+    // Sortir du bord ne referme pas aussitôt : la souris peut dépasser d'un rien.
+    const limit = dock.classList.contains('away') ? 18 : rooms.classList.contains('away') ? 90 : 390;
+    if (clientX <= limit) edgeUntil = Infinity;
+    else if (edgeUntil === Infinity) edgeUntil = Date.now() + 350;
+    if (clientX <= 18 || (edgeUntil !== 0 && edgeUntil !== Infinity)) placeDock();
+    if (onLive() && livebar.classList.contains('away')) mirror();
+  }, { capture: true, passive: true });
+  // La souris a quitté la fenêtre.
+  addEventListener('pointerout', ({ relatedTarget }) => {
+    if (!relatedTarget && edgeUntil === Infinity) edgeUntil = Date.now() + 700;
+  }, true);
+
+  function placeDock() {
+    const floating = onLive() || !document.querySelector('[data-ttr="nav-space"]');
+    const gone = open || settings.isMini() || settings.isFullscreen() || document.documentElement.classList.contains('ttr-clean');
+    const wanted = !gone && (!floating || Date.now() < edgeUntil || dock.matches(':focus-within'));
+    dock.classList.toggle('away', !wanted);
+    edge.hidden = gone || !floating;
+    edge.classList.toggle('out', wanted);
+    rooms.classList.toggle('away', !wanted || !onLive());
+  }
+
+  function toggleLive(key) {
+    localStorage.setItem(`ttr-live-${key}`, liveOption(key) ? '0' : '1');
+    mirror();
+  }
+
+  /** La liste que TikTok tient dans son menu : d'abord les comptes suivis, puis ses suggestions. */
+  function readRooms() {
+    return [...document.querySelectorAll('[data-e2e="live-side-nav-item"]')].map((item) => {
+      const path = item.querySelector('a')?.getAttribute('href') ?? '';
+      const names = [...item.querySelectorAll('a *')].filter((e) => !e.childElementCount).map((e) => e.textContent.trim()).filter(Boolean);
+      const id = decodeURIComponent(/@([^/?]+)/.exec(path)?.[1] ?? '');
+      return { id, name: id, title: '', viewers: find('person-count', item)?.textContent.trim() ?? '', avatar: [...item.querySelectorAll('img')].map((i) => i.src).find((src) => src.startsWith('https://')) ?? '', names };
+    }).filter(({ id }) => id);
+  }
+
+  function updateLive() {
+    const root = document.documentElement;
+    const live = isBeta() && !settings.isMini() && onLive();
+    root.classList.toggle('ttr-live', live);
+    livebar.hidden = !live;
+    if (!live) return;
+    root.classList.toggle('ttr-calm', !settings.get('homeEffects'));
+    root.classList.toggle('ttr-no-chat', !liveOption('chat'));
+    root.classList.toggle('ttr-no-gifts', !liveOption('gifts'));
+    const nav = find('nav-discover-live');
+    for (let e = nav; e && !e.dataset.ttr; e = e.parentElement) {
+      if (!e.parentElement?.querySelector('.live-room-container')) continue;
+      e.dataset.ttr = 'live-nav';
+      break;
+    }
+    const chat = find('public-screen-container');
+    const width = chat?.offsetWidth ?? 0;
+    if (width) root.style.setProperty('--ttr-chat', `${width + 12}px`);
+    host.style.setProperty('--chat', liveOption('chat') && width ? `${width + 12}px` : '0px');
+    livebar.classList.toggle('away', settings.isFullscreen() || (Date.now() - moved > 2600 && !livebar.matches(':hover, :focus-within')));
+    for (const e of livebar.querySelectorAll('[data-option]')) e.setAttribute('aria-pressed', liveOption(e.dataset.option));
+    const found = readRooms();
+    const key = JSON.stringify(found);
+    if (key !== shownRooms) {
+      shownRooms = key;
+      rooms.querySelector('.list').replaceChildren(...(found.length ? found.map((room) => {
+        const label = room.names.find((text) => text !== room.id && text !== 'LIVE' && text !== room.viewers) ?? '';
+        return button({ className: 'line', onclick: () => openLive(room) }, face(room.avatar, 'live'),
+          h('span', {}, h('b', { textContent: label || room.id }), h('small', { textContent: `@${room.id}` })), h('em', { textContent: room.viewers }));
+      }) : [empty('Aucun autre live pour le moment.')]));
+    }
+  }
+
+  // La lumière d'ambiance : une vignette du direct, floutée et étirée derrière la page.
+  setInterval(() => {
+    if (document.hidden || !document.documentElement.classList.contains('ttr-live') || !settings.get('homeEffects') || settings.isFullscreen()) {
+      if (ambient) ambient.style.display = 'none';
+      return;
+    }
+    if (!ambient) {
+      ambient = h('canvas', { className: 'ttr-ambient', width: 48, height: 27 });
+      ambient.getContext('2d', { alpha: false }).fillRect(0, 0, 48, 27);
+    }
+    if (!ambient.isConnected) document.body.prepend(ambient);
+    ambient.style.display = '';
+    const video = document.querySelector('[data-e2e="live-room-content"] video');
+    if (!video || video.readyState < 2 || video.paused) return;
+    const context = ambient.getContext('2d');
+    // Mélangée à la précédente, l'image glisse d'une couleur à l'autre au lieu de clignoter.
+    context.globalAlpha = 0.3;
+    context.drawImage(video, 0, 0, 48, 27);
+  }, 200);
 
   // Menu ouvert, rien ne doit jouer derrière.
   document.addEventListener('play', ({ target }) => {
@@ -707,6 +841,8 @@ function createHome(post, tools) {
       font: font ? `${font}, "Segoe UI", sans-serif` : 'TikTokDisplayFont, TikTokFont, "Segoe UI Variable Display", "Segoe UI", sans-serif',
       'sky-dim': SLOTS.background ? persona.dim / 100 : 0.18, 'sky-blur': `${persona.blur}px`,
     };
+    document.documentElement.style.setProperty('--ttr-live-bg', p.light ? p.background : mixHex(p.background, '#08080c', 0.5));
+    document.documentElement.style.setProperty('--ttr-live-glass', `color-mix(in srgb, ${p.background} ${p.light ? 82 : 62}%, transparent)`);
     for (const [key, value] of Object.entries(values)) host.style.setProperty(`--${key}`, value);
   }
 
@@ -783,7 +919,7 @@ function createHome(post, tools) {
     stage = h('main', { className: 'stage' }, left, center, right);
 
     const classic = () => button({ className: 'swap glass', title: 'Revenir à l’interface d’origine', onclick: () => settings.set('interface', 'classic') }, icon('swap'), 'Interface classique');
-    const back = button({ className: 'swap glass back', onclick: resume }, icon('play'), 'Reprendre la vidéo');
+    const back = button({ className: 'swap glass back', onclick: resume }, icon('play'), backLabel = h('span', { textContent: 'Reprendre la vidéo' }));
     home = h('div', { className: 'home away', hidden: true }, sky,
       h('header', { className: 'top' }, h('div', { className: 'brand' }, split('Rust TikTok')), tabs, h('div', { className: 'tools' }, form, bell, past, gear)),
       stage, h('footer', { className: 'foot' }, classic(), h('span', { textContent: 'Interface bêta · Ctrl + B ouvre et ferme ce menu' }), back));
@@ -805,7 +941,14 @@ function createHome(post, tools) {
       place('foryou', 'Pour toi'), place('following', 'Suivis'), place('friends', 'Amis'), place('explore', 'Explorer', 'extra'), chat, news, place('profile', 'Mon profil'),
       h('hr', { className: 'extra' }), round('history', 'Vidéos déjà vues', () => settings.openPast(), 'extra'), dockGear,
       round('swap', 'Interface classique', () => settings.set('interface', 'classic')));
-    shadow.append(home, h('div', { className: 'fx' }, dock));
+    edge = h('div', { className: 'edge', hidden: true });
+    rooms = h('aside', { className: 'rooms glass away', aria: { label: 'Lives en cours' } }, h('h2', {}, h('i', { className: 'pulse' }), 'En live'), h('div', { className: 'list' }));
+    shownRooms = '';
+    const option = (key, label, sign) => button({ dataset: { option: key }, title: `Afficher ou masquer : ${label}`, aria: { label }, onclick: () => toggleLive(key) }, icon(sign), label);
+    livebar = h('div', { className: 'livebar glass away', hidden: true, role: 'toolbar', aria: { label: 'Live' } },
+      button({ title: 'Ouvrir le menu (Ctrl+B)', aria: { label: 'Menu' }, onclick: () => show('home') }, icon('home'), 'Menu'),
+      option('chat', 'Chat', 'messages'), option('gifts', 'Cadeaux', 'gift'));
+    shadow.append(home, h('div', { className: 'fx' }, edge, dock, rooms, livebar));
     document.documentElement.append(host);
     addEventListener('resize', () => open && moveMark());
 
@@ -833,7 +976,9 @@ function createHome(post, tools) {
     home.style.display = settings.isMini() ? 'none' : '';
     dock.parentElement.className = settings.get('homeEffects') ? 'fx' : '';
     dock.hidden = false;
-    dock.classList.toggle('away', open || settings.isMini() || settings.isFullscreen() || root.contains('ttr-clean'));
+    updateLive();
+    placeDock();
+    finishLater();
     const path = location.pathname;
     const here = { '/foryou': 'foryou', '/': 'foryou', '/following': 'following', '/friends': 'friends', '/explore': 'explore', '/messages': 'messages' }[path] ??
       (user && path.toLowerCase() === `/@${user.id}`.toLowerCase() ? 'profile' : '');
@@ -861,6 +1006,13 @@ function createHome(post, tools) {
     [bells, messageBadges, gears] = [[], [], []];
     shownMessages = '';
     dock.hidden = true;
+    edge.hidden = true;
+    livebar.hidden = true;
+    rooms.classList.add('away');
+    document.documentElement.classList.remove('ttr-live', 'ttr-no-chat', 'ttr-no-gifts', 'ttr-calm');
+    ambient?.remove();
+    ambient = null;
+    edgeUntil = 0;
     setTimeout(() => old.remove(), 540);
     sessionStorage.removeItem(OPEN_KEY);
     if (wasOpen) held.filter((video) => video.isConnected).forEach((video) => video.play().catch(() => {}));
@@ -880,7 +1032,7 @@ function createHome(post, tools) {
       if (document.readyState === 'loading') return;
       lastInterface = 'beta';
       mirror();
-      if (!sessionStorage.getItem(OPEN_KEY)) show('home');
+      if (!sessionStorage.getItem(OPEN_KEY) && !onLive() && !sessionStorage.getItem(AFTER_KEY)) show('home');
     } else if (!beta) lastInterface = 'classic';
     mirror();
   }
