@@ -3,6 +3,12 @@
 Ce fichier alimente le pop-up affiché après une mise à jour (`src/news.rs`) et les notes de version sur GitHub.
 Une ligne par nouveauté, sous la forme `- **Titre** : explication`.
 
+## 2.2.0
+
+- **Top live** : dans la nouvelle interface, un onglet à côté de « En live » montre les 15 lives les plus regardés du moment, classés par nombre de spectateurs. Clique sur l'un d'eux pour y aller.
+- **Aussi pendant un live** : amène la souris au bord gauche et choisis « Top live » pour passer de l'un à l'autre.
+- **En grand dans « Lives »** : le même classement, avec les images des lives, sous ceux des comptes que tu suis.
+
 ## 2.1.1
 
 - **Moins de mémoire vidéo** : environ 30 % de moins pendant une vidéo avec le nettoyage Ultra, et moitié moins derrière le menu d'accueil. L'image reste la même.

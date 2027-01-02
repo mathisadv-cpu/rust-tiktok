@@ -90,6 +90,14 @@ const HOME_CSS = `
   .line b, .line small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .line b { font-weight: 600; }
   .line small { color: var(--muted); font-size: 12.5px; }
+  .rank { flex: none; width: 22px; color: var(--muted); font-size: 14px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+  .rank.first { background: linear-gradient(135deg, var(--a), var(--b)); background-clip: text; color: transparent; font-size: 19px; }
+  .post .rank { position: absolute; z-index: 1; top: 4px; right: 12px; width: auto; color: #fff; font-size: 30px; text-shadow: 0 2px 12px rgba(0,0,0,.7); }
+  .post .rank.first { background: none; color: var(--a); font-size: 44px; }
+  .switch { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  .switch button { padding: 6px 13px; border-radius: 999px; color: var(--muted); font-size: 13.5px; font-weight: 700; white-space: nowrap; transition: background .25s, color .25s; }
+  .switch button:hover { color: var(--text); }
+  .switch button[aria-pressed="true"] { background: var(--a); color: var(--on-a); }
   .line.new small { color: var(--text); font-weight: 600; }
   .line em { flex: none; align-self: flex-start; margin-top: 3px; color: var(--muted); font-size: 11.5px; font-style: normal; text-align: right; }
   .line em u { display: block; margin: 4px 0 0 auto; width: fit-content; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--a); color: var(--on-a);
@@ -239,8 +247,8 @@ const HOME_CSS = `
   .rooms { position: fixed; left: 84px; top: 50%; z-index: 2147482000; display: flex; flex-direction: column; width: 290px; max-height: min(620px, 82vh); padding: 14px 8px 8px; border-radius: 26px; color: var(--text);
     transform: translateY(-50%); transition: transform .55s cubic-bezier(.3, 1.2, .5, 1) .05s, opacity .3s; }
   .rooms.away { transform: translate(-400px, -50%); opacity: 0; pointer-events: none; }
-  .rooms h2 { display: flex; align-items: center; gap: 10px; margin: 0 10px 10px; font-size: 16px; color: var(--ink); }
-  .rooms .list { overflow-y: auto; }
+  .rooms header { display: flex; align-items: center; gap: 10px; margin: 0 10px 10px; }
+  .rooms .list { overflow: hidden auto; }
   .livebar { position: fixed; top: 20px; left: calc(50% - var(--chat, 0px) / 2); z-index: 2147481000; display: flex; gap: 4px; padding: 5px; border-radius: 26px; color: var(--text);
     transform: translateX(-50%); transition: transform .45s cubic-bezier(.3, 1.3, .5, 1), opacity .25s, left .35s; }
   .livebar.away { transform: translate(-50%, -80px); opacity: 0; pointer-events: none; }

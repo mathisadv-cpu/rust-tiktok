@@ -12,7 +12,11 @@ function createTikTokData() {
   // qui prouve aussi que TikTok est prêt à signer les suivantes.
   const observer = new PerformanceObserver((list) => {
     for (const { name } of list.getEntries()) {
-      if (!name.startsWith('https://www.tiktok.com/api/') || !name.includes('odinId=')) continue;
+      // Les lives sont une autre application de TikTok, avec ses propres demandes.
+      const ours = /\/live\/?$/.test(location.pathname)
+        ? name.startsWith('https://webcast.tiktok.com/webcast/feed/')
+        : name.startsWith('https://www.tiktok.com/api/') && name.includes('odinId=');
+      if (!ours) continue;
       common = Object.fromEntries([...new URL(name).searchParams].filter(([key]) => KEPT.test(key)));
       observer.disconnect();
       ready();
@@ -41,6 +45,12 @@ function createTikTokData() {
     cover: https(item.video?.cover) || https(item.imagePost?.cover?.imageURL?.urlList?.[0]), likes: Number(item.stats?.diggCount ?? 0),
   }));
 
+  const webcast = (path, parameters) => call(`/webcast/${path}`, parameters, 'https://webcast.tiktok.com');
+  const roomsOf = ({ data }) => (data ?? []).map((entry) => entry.data).filter((room) => room?.owner?.display_id).map((room) => ({
+    id: room.owner.display_id, name: room.owner.nickname || room.owner.display_id, title: room.title ?? '', viewers: room.user_count ?? 0,
+    avatar: https(room.owner.avatar_thumb?.url_list?.[0]), cover: https(room.cover?.url_list?.[0]) || https(room.owner.avatar_large?.url_list?.[0]),
+  }));
+
   return {
     user() {
       // Les pages des lives n'écrivent pas toutes le compte : on garde alors celui du fil.
@@ -61,12 +71,39 @@ function createTikTokData() {
       return { followers: stats.followerCount, following: stats.followingCount, likes: stats.heartCount ?? stats.heart };
     },
     async lives() {
-      const { data } = await call('/webcast/feed/', { channel_id: 42, content_type: 1, hidden_banner: true, max_time: 0, req_from: 'pc_web_side_follow_default' },
-        'https://webcast.tiktok.com');
-      return (data ?? []).map((entry) => entry.data).filter((room) => room?.owner?.display_id).map((room) => ({
-        id: room.owner.display_id, name: room.owner.nickname || room.owner.display_id, title: room.title ?? '', viewers: room.user_count ?? 0,
-        avatar: https(room.owner.avatar_thumb?.url_list?.[0]), cover: https(room.cover?.url_list?.[0]) || https(room.owner.avatar_large?.url_list?.[0]),
+      return roomsOf(await webcast('feed/', { channel_id: 42, content_type: 1, hidden_banner: true, max_time: 0, req_from: 'pc_web_side_follow_default' }));
+    },
+    /**
+     * Les lives les plus regardés. TikTok ne publie pas de classement : on réunit ceux de toutes
+     * ses rubriques, plus de 200, et on garde les premiers.
+     */
+    async topLives(count) {
+      const found = new Map();
+      const keep = (answer) => roomsOf(answer).forEach((room) => found.set(room.id, room));
+      const theme = (tag) => async () => {
+        // Rubriques très fournies : une deuxième page ramène d'autres lives.
+        const query = { channel_id: 1222001, related_live_tag: tag, req_from: 'webapp_taxonomy_drawer_enter_feed' };
+        const first = await webcast('feed/', { ...query, max_time: 0 });
+        keep(first);
+        if (first.extra?.has_more) keep(await webcast('feed/', { ...query, max_time: first.extra.max_time }));
+      };
+      const game = (tag) => async () => keep(await webcast('feed/', { channel_id: 1111006, related_live_tag: tag, max_time: 0, req_from: 'pc_web_game_sub_feed_refresh' }));
+      const jobs = [
+        async () => keep(await webcast('feed/', { channel_id: 86, content_type: 0, max_time: 0, req_from: 'pc_web_suggested_host' })),
+        async () => keep(await webcast('feed/', { channel_id: 87, related_live_tag: '', max_time: 0, req_from: 'live_mt_pc_web_rec_tab_refresh' })),
+        ...['chatting', 'outdoor', 'mix_talent', 'dance', 'music', 'fashion', 'lifestyle'].map(theme),
+        async () => {
+          const { data } = await webcast('feed/drawer_tabs/', { scene: 0 });
+          const games = (data ?? []).flatMap((group) => group.sub_tabs ?? []).filter((tab) => tab.rank_type);
+          jobs.push(...games.sort((a, b) => b.viewer_count - a.viewer_count).slice(0, 10).map((tab) => game(tab.tab_type)));
+        },
+      ].reverse();
+      // Quelques demandes à la fois. Une rubrique en panne ne doit pas faire perdre les autres.
+      await Promise.all(Array.from({ length: 5 }, async () => {
+        while (jobs.length) await jobs.pop()().catch(() => {});
       }));
+      if (!found.size) throw new Error('aucun live reçu');
+      return [...found.values()].sort((a, b) => b.viewers - a.viewers).slice(0, count);
     },
     async stories() {
       return ((await call('/api/story/user_list/', { count: 20, cursor: 0, storyFeedScene: 3, isNonPersonalized: false })).storyUsers ?? []).map(person);
@@ -418,6 +455,21 @@ function createHome(post, tools) {
     }).filter(({ id }) => id);
   }
 
+  let topAsked = 0;
+  function showTopRooms() {
+    const list = rooms.querySelector('.list');
+    if (shownRooms !== 'top') {
+      shownRooms = 'top';
+      topAsked = 0;
+      list.replaceChildren(...wait('bar', 6));
+    }
+    if (Date.now() - topAsked < 60000) return;
+    topAsked = Date.now();
+    const draw = (children) => shownRooms === 'top' && list.replaceChildren(...children);
+    loadTop((found) => draw(found.map((room, i) => ranked(liveLine)(room, i))),
+      () => draw([empty('Le top n’a pas pu être chargé.', 'Réessayer', () => { topAsked = 0; showTopRooms(); })]));
+  }
+
   function updateLive() {
     const root = document.documentElement;
     const live = isBeta() && !settings.isMini() && onLive();
@@ -439,6 +491,11 @@ function createHome(post, tools) {
     host.style.setProperty('--chat', liveOption('chat') && width ? `${width + 12}px` : '0px');
     livebar.classList.toggle('away', settings.isFullscreen() || (Date.now() - moved > 2600 && !livebar.matches(':hover, :focus-within')));
     for (const e of livebar.querySelectorAll('[data-option]')) e.setAttribute('aria-pressed', liveOption(e.dataset.option));
+    if (side() === 'top') {
+      // Seulement quand la liste est ouverte : le classement coûte une vingtaine de demandes.
+      if (!rooms.classList.contains('away')) showTopRooms();
+      return;
+    }
     const found = readRooms();
     const key = JSON.stringify(found);
     if (key !== shownRooms) {
@@ -499,6 +556,13 @@ function createHome(post, tools) {
   const liveLine = (room) => button({ className: 'line', title: room.title, onclick: (e) => go(() => openLive(room), e) },
     face(room.avatar, 'live'), h('span', {}, h('b', { textContent: room.name }), h('small', { textContent: room.title || 'En direct' })),
     h('em', { textContent: short(room.viewers) }));
+
+  /** Ajoute sa place dans le classement à une ligne ou à une carte. */
+  const ranked = (make) => (room, i) => {
+    const e = make(room);
+    e.prepend(h('strong', { className: `rank ${i < 3 ? 'first' : ''}`, textContent: i + 1 }));
+    return e;
+  };
 
   async function openMessage(item, event) {
     burst(event);
@@ -586,11 +650,49 @@ function createHome(post, tools) {
     area.dataset.filled = '1';
   };
 
+  const TOP = 15;
+  /** Une vingtaine de demandes à TikTok : on garde le classement quelques minutes. */
+  const TOP_KEY = 'ttr-top';
+  function loadTop(display, fail) {
+    // Chaque live est une nouvelle page : le classement y suit, sans tout redemander.
+    cache.top ??= JSON.parse(sessionStorage.getItem(TOP_KEY)) ?? undefined;
+    load('top', async () => {
+      const value = await data.topLives(TOP);
+      sessionStorage.setItem(TOP_KEY, JSON.stringify({ value, at: Date.now() }));
+      return value;
+    }, display, fail, 180000);
+  }
+
+  /** Ce que montre le panneau des lives : « follow » (comptes suivis) ou « top ». */
+  const SIDE_KEY = 'ttr-live-side';
+  const side = () => (localStorage.getItem(SIDE_KEY) === 'top' ? 'top' : 'follow');
+
+  /** Les deux onglets du panneau. `change` redessine la liste. */
+  function sideTabs(change) {
+    const choices = [['follow', 'En live'], ['top', 'Top live']].map(([key, label]) => button({ dataset: { side: key }, title: key === 'top' ? `Les ${TOP} lives les plus regardés` : 'Les comptes que tu suis',
+      onclick: () => {
+        localStorage.setItem(SIDE_KEY, key);
+        mirror();
+        change();
+      } }, label));
+    return h('div', { className: 'switch', role: 'group', aria: { label: 'Lives affichés' } }, ...choices);
+  }
+
   function showLives() {
     const list = right.querySelector('.list');
+    if (list.dataset.side !== side()) {
+      list.dataset.side = side();
+      delete list.dataset.filled;
+      list.replaceChildren(...wait('bar', 5));
+    }
+    const current = (action) => (value) => list.dataset.side === 'top' && action(value);
+    if (side() === 'top') {
+      return loadTop(current((rooms) => replace(list, rooms.map(ranked(liveLine)))),
+        current(() => replace(list, [empty('Le top n’a pas pu être chargé.', 'Réessayer', showLives)])));
+    }
     if (!user) return replace(list, [needLogin('Les lives des comptes que tu suis apparaîtront ici.')]);
-    load('lives', data.lives, (rooms) => replace(list, rooms.length ? rooms.map(liveLine) : [empty('Personne n’est en live pour le moment.')]),
-      () => replace(list, [empty('Les lives n’ont pas pu être chargés.')]));
+    load('lives', data.lives, (rooms) => list.dataset.side === 'follow' && replace(list, rooms.length ? rooms.map(liveLine) : [empty('Personne n’est en live pour le moment.')]),
+      () => list.dataset.side === 'follow' && replace(list, [empty('Les lives n’ont pas pu être chargés.')]));
   }
 
   let shownMessages = '';
@@ -698,9 +800,14 @@ function createHome(post, tools) {
   }
 
   function renderLives(area) {
-    if (!user) return area.append(needLogin('Connecte-toi pour voir qui est en live.'));
-    const grid = h('div', { className: 'grid big' }, ...wait('post', 8));
-    area.append(...rise([h('section', {}, title('En live', 'parmi les comptes que tu suis'), grid)]));
+    const grid = h('div', { className: 'grid big' }, ...wait('post', user ? 4 : 0));
+    const best = h('div', { className: 'grid big' }, ...wait('post', 8));
+    area.append(...rise([h('section', {}, title('En live', 'parmi les comptes que tu suis'), grid),
+      h('section', {}, title('Top live', `les ${TOP} plus regardés parmi ceux que TikTok propose`), best)]));
+    const showTop = () => loadTop((rooms) => replace(best, rooms.map(ranked(liveCard))),
+      () => replace(best, [empty('Le top n’a pas pu être chargé.', 'Réessayer', showTop)]));
+    showTop();
+    if (!user) return replace(grid, [needLogin('Connecte-toi pour voir qui est en live.')]);
     load('lives', data.lives, (rooms) => replace(grid, rooms.length ? rooms.map(liveCard) : [empty('Personne n’est en live pour le moment.')]),
       () => replace(grid, [empty('Les lives n’ont pas pu être chargés.')]));
   }
@@ -954,7 +1061,8 @@ function createHome(post, tools) {
       h('div', { className: 'list' }, ...wait('bar', 5)));
     left = panel('left', 'Messages', icon('messages'));
     left.querySelector('header').append(button({ className: 'pill', textContent: 'Ouvrir', onclick: (e) => go(PLACES.messages, e) }));
-    right = panel('right', 'En live', h('i', { className: 'pulse' }));
+    right = panel('right', '', h('i', { className: 'pulse' }));
+    right.querySelector('h2').replaceWith(sideTabs(showLives));
     center = h('div', { className: 'scroll' });
     stage = h('main', { className: 'stage' }, left, center, right);
 
@@ -982,7 +1090,7 @@ function createHome(post, tools) {
       h('hr', { className: 'extra' }), round('history', 'Vidéos déjà vues', () => settings.openPast(), 'extra'), dockGear,
       round('swap', 'Interface classique', () => settings.set('interface', 'classic')));
     edge = h('div', { className: 'edge', hidden: true });
-    rooms = h('aside', { className: 'rooms glass away', aria: { label: 'Lives en cours' } }, h('h2', {}, h('i', { className: 'pulse' }), 'En live'), h('div', { className: 'list' }));
+    rooms = h('aside', { className: 'rooms glass away', aria: { label: 'Lives en cours' } }, h('header', {}, h('i', { className: 'pulse' }), sideTabs(updateLive)), h('div', { className: 'list' }));
     shownRooms = '';
     const option = (key, label, sign) => button({ dataset: { option: key }, title: `Afficher ou masquer : ${label}`, aria: { label }, onclick: () => toggleLive(key) }, icon(sign), label);
     livebar = h('div', { className: 'livebar glass away', hidden: true, role: 'toolbar', aria: { label: 'Live' } },
@@ -1022,6 +1130,7 @@ function createHome(post, tools) {
     home.style.display = settings.isMini() ? 'none' : '';
     dock.parentElement.className = settings.get('homeEffects') ? 'fx' : '';
     dock.hidden = false;
+    for (const e of [...right.querySelectorAll('[data-side]'), ...rooms.querySelectorAll('[data-side]')]) if (e.tagName === 'BUTTON') e.setAttribute('aria-pressed', e.dataset.side === side());
     updateLive();
     placeDock();
     finishLater();
